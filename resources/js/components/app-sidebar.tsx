@@ -25,8 +25,6 @@ import {
   Wallet,
   Warehouse,
   Store,
-  LogIn,
-  UserPlus,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
@@ -41,7 +39,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { dashboard, login, panel } from '@/routes';
+import { dashboard, panel } from '@/routes';
 import { index as articles } from '@/routes/catalog/articles';
 import { index as brands } from '@/routes/catalog/brands';
 import { index as categories } from '@/routes/catalog/categories';
@@ -65,7 +63,7 @@ import { current as currentCashSession } from '@/routes/sales/cash-sessions';
 import { index as paymentMethods } from '@/routes/sales/payment-methods';
 import { index as pointsOfSale } from '@/routes/sales/points-of-sale';
 import { index as sales } from '@/routes/sales/sales';
-import { register as storeRegister } from '@/routes/tienda';
+import { home as storeHome } from '@/routes/tienda';
 import type { NavGroup, NavItem } from '@/types';
 
 const navGroups: NavGroup[] = [
@@ -264,64 +262,8 @@ const navGroups: NavGroup[] = [
     items: [
       {
         title: 'Ir a la tienda online',
-        href: '/tienda',
+        href: storeHome(),
         icon: Store,
-      },
-    ],
-  },
-];
-
-const clientNavGroups: NavGroup[] = [
-  {
-    label: 'Tienda Online',
-    items: [
-      {
-        title: 'Tienda Online',
-        href: '/tienda',
-        icon: Store,
-      },
-      {
-        title: 'Carrito de compras',
-        href: '/tienda/carrito',
-        icon: ShoppingCart,
-      },
-      {
-        title: 'Mis pedidos',
-        href: '/tienda/mis-pedidos',
-        icon: ReceiptText,
-      },
-      {
-        title: 'Mi cuenta',
-        href: '/tienda/mi-cuenta',
-        icon: Users,
-      },
-    ],
-  },
-];
-
-const guestNavGroups: NavGroup[] = [
-  {
-    label: 'Tienda Online',
-    items: [
-      {
-        title: 'Tienda Online',
-        href: '/tienda',
-        icon: Store,
-      },
-      {
-        title: 'Carrito de compras',
-        href: '/tienda/carrito',
-        icon: ShoppingCart,
-      },
-      {
-        title: 'Iniciar sesión',
-        href: login(),
-        icon: LogIn,
-      },
-      {
-        title: 'Registrarse',
-        href: storeRegister(),
-        icon: UserPlus,
       },
     ],
   },
@@ -343,10 +285,8 @@ const footerNavItems: NavItem[] = [
 
 export function AppSidebar() {
   const { auth } = usePage().props;
-  const isInternalStaff = Boolean(auth?.user && auth.user.role !== 'cliente');
-  const isClient = auth?.user?.role === 'cliente';
 
-  const userNavGroups = navGroups
+  const groups = navGroups
     .map((group) => ({
       ...group,
       items: group.items.filter(
@@ -355,19 +295,13 @@ export function AppSidebar() {
     }))
     .filter((group) => group.items.length > 0);
 
-  const groups = isInternalStaff
-    ? userNavGroups
-    : isClient
-      ? clientNavGroups
-      : guestNavGroups;
-
   return (
     <Sidebar collapsible="icon" variant="inset">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
-              <Link href={isInternalStaff ? panel() : '/tienda'} prefetch>
+              <Link href={panel()} prefetch>
                 <AppLogo />
               </Link>
             </SidebarMenuButton>
