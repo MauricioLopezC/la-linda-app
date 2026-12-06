@@ -28,7 +28,13 @@ scripts:
     ' "$WT_DB" "$WT_TEST_DB"
 
     composer install --no-interaction --no-progress
-    pnpm install --frozen-lockfile
+    if [ -f pnpm-lock.yaml ]; then
+      pnpm install --frozen-lockfile
+    elif [ -f package-lock.json ]; then
+      npm ci
+    else
+      pnpm install
+    fi
 
     if ! grep -qE '^APP_KEY=base64:' .env; then
       php artisan key:generate --no-interaction
