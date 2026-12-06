@@ -8,13 +8,11 @@ import {
   Package,
   PackageSearch,
   Plus,
-  ReceiptText,
   Search,
   ShieldCheck,
   ShoppingCart,
   Sparkles,
   Tag,
-  UserCheck,
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { toast } from 'sonner';
@@ -35,9 +33,8 @@ import {
   quantityLimit,
 } from '@/lib/ecommerce-quantity';
 import { login } from '@/routes';
-import { home } from '@/routes/tienda';
+import { home, register as storeRegister } from '@/routes/tienda';
 import * as cartRoutes from '@/routes/tienda/cart';
-import * as ordersRoutes from '@/routes/tienda/orders';
 import type { BreadcrumbItem } from '@/types';
 import { CatalogFilters } from './components/catalog-filters';
 
@@ -388,6 +385,7 @@ export default function StoreHome({
       {
         preserveScroll: true,
         onSuccess: () => {
+          router.flushAll();
           toast.success(
             `Agregaste ${qty} ${article.unit_of_measure_abbreviation || 'u.'} de "${article.description}" al carrito`,
           );
@@ -529,52 +527,19 @@ export default function StoreHome({
                 vigentes y calidad garantizada.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              {user ? (
-                <>
-                  <Button asChild size="default" className="gap-2">
-                    <Link href="/tienda/mi-cuenta">
-                      <UserCheck className="size-4" />
-                      Mi cuenta ({user.name})
-                    </Link>
-                  </Button>
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="default"
-                    className="gap-2 bg-background/80 backdrop-blur-xs"
-                  >
-                    <Link href={cartRoutes.index.url()}>
-                      <ShoppingCart className="size-4" />
-                      Mi carrito
-                    </Link>
-                  </Button>
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="default"
-                    className="gap-2 bg-background/80 backdrop-blur-xs"
-                  >
-                    <Link href={ordersRoutes.index.url()}>
-                      <ReceiptText className="size-4" />
-                      Mis pedidos
-                    </Link>
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button asChild size="default" className="gap-2">
-                    <Link href="/register">
-                      Crear mi cuenta
-                      <ArrowRight className="size-4" />
-                    </Link>
-                  </Button>
-                  <Button asChild variant="outline" size="default">
-                    <Link href="/login">Iniciar sesión</Link>
-                  </Button>
-                </>
-              )}
-            </div>
+            {!user && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button asChild size="default" className="gap-2">
+                  <Link href={storeRegister()}>
+                    Crear mi cuenta
+                    <ArrowRight className="size-4" />
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" size="default">
+                  <Link href={login()}>Iniciar sesión</Link>
+                </Button>
+              </div>
+            )}
           </div>
         </section>
 

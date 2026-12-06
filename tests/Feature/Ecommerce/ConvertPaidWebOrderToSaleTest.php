@@ -24,8 +24,6 @@ use App\Models\Sales\PointOfSale;
 use App\Models\Sales\Sale;
 use App\Models\Sales\SaleItem;
 use Illuminate\Validation\ValidationException;
-use InvalidArgumentException;
-use RuntimeException;
 
 beforeEach(function () {
     $this->action = app(ConvertPaidWebOrderToSale::class);

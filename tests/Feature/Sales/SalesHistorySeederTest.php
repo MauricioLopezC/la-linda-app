@@ -1,35 +1,48 @@
 <?php
 
 use App\Actions\Reporting\GetDashboardRevenues;
+use App\Actions\Sales\AddArticleToSale;
+use App\Actions\Sales\ConfirmSalePayment;
+use App\Actions\Sales\OpenCashSession;
+use App\Actions\Sales\OpenSale;
 use App\Enums\Ecommerce\WebOrderStatus;
+use App\Enums\Purchasing\SupplierVoucherStatus;
+use App\Enums\Purchasing\SupplierVoucherType;
 use App\Enums\Sales\CashMovementType;
 use App\Enums\Sales\CashSessionStatus;
 use App\Enums\Sales\SaleChannel;
 use App\Enums\Sales\SaleStatus;
+use App\Enums\Security\UserRole;
+use App\Models\Catalog\Article;
 use App\Models\Ecommerce\WebOrder;
 use App\Models\Inventory\StockBalance;
 use App\Models\Inventory\StockMovement;
 use App\Models\Inventory\StockMovementItem;
 use App\Models\Inventory\StockMovementType;
 use App\Models\Purchasing\PaymentOrder;
+use App\Models\Purchasing\SupplierVoucher;
 use App\Models\Sales\CashMovement;
 use App\Models\Sales\CashSession;
 use App\Models\Sales\Invoice;
+use App\Models\Sales\PaymentMethod;
+use App\Models\Sales\PointOfSale;
 use App\Models\Sales\Sale;
+use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Date;
 
 /**
- * Seeding a few days of history takes seconds, so each test groups several checks over one run.
+ * Seeding the history runs the real sales Actions sale by sale and takes seconds, so one test runs
+ * every check over a single seed instead of seeding once per test.
  */
 beforeEach(function () {
-    config(['demo.sales_history_days' => 10]);
     Date::setTestNow(Date::parse('2026-10-16 15:00:00'));
-
-    $this->seed(DatabaseSeeder::class);
 });
 
-it('simulates invoiced and paid counter and online sales with every cash session closed', function () {
+it('simulates invoiced and paid sales with every cash session closed, and stock consistent with the kardex', function () {
+    config(['demo.sales_history_days' => 10]);
+    $this->seed(DatabaseSeeder::class);
+
     $counterSales = Sale::query()->where('channel', SaleChannel::Mostrador)->where('status', SaleStatus::Confirmed)->count();
     $onlineSales = Sale::query()->where('channel', SaleChannel::Online)->where('status', SaleStatus::Confirmed)->count();
 
@@ -68,9 +81,8 @@ it('simulates invoiced and paid counter and online sales with every cash session
 
     expect(CashSession::query()->where('status', CashSessionStatus::Open)->exists())->toBeFalse()
         ->and(Sale::query()->where('status', SaleStatus::Open)->exists())->toBeFalse();
-});
 
-it('keeps the stock consistent with the kardex, never negative, and delivers the online orders', function () {
+    // The stock matches the kardex, is never negative, and the online orders get delivered.
     expect(StockBalance::query()->where('quantity', '<', 0)->exists())->toBeFalse();
 
     StockBalance::query()->each(function (StockBalance $balance): void {
@@ -90,10 +102,49 @@ it('keeps the stock consistent with the kardex, never negative, and delivers the
 
     expect(WebOrder::query()->where('status', WebOrderStatus::Delivered)->exists())->toBeTrue()
         ->and(WebOrder::query()->where('status', WebOrderStatus::Pending)->exists())->toBeFalse();
+
+    // Sequences stay in sync after bulk inserts: real Actions can create new records without PK collisions.
+    $cashier = User::query()->where('role', UserRole::Cajero)->firstOrFail();
+    $pointOfSale = PointOfSale::query()->whereHas('warehouse', fn ($q) => $q->where('name', 'Depósito Central'))->firstOrFail();
+    $article = Article::query()->active()->firstOrFail();
+    $cash = PaymentMethod::query()->cash()->firstOrFail();
+
+    app(OpenCashSession::class)->handle([
+        'point_of_sale_id' => $pointOfSale->id,
+        'counts' => [1000 => 5],
+    ], $cashier->id);
+
+    $newSale = app(OpenSale::class)->handle($cashier);
+    app(AddArticleToSale::class)->handle($newSale, ['article_id' => $article->id, 'quantity' => 1]);
+    $newSale->refresh();
+    $confirmedSale = app(ConfirmSalePayment::class)->handle($newSale, [
+        ['payment_method_id' => $cash->id, 'amount' => $newSale->total_amount],
+    ], $cashier);
+
+    expect($confirmedSale->status)->toBe(SaleStatus::Confirmed)
+        ->and($confirmedSale->invoice)->not->toBeNull()
+        ->and($confirmedSale->stockMovement)->not->toBeNull();
+});
+
+it('pays supplier invoices 30 days after restocking', function () {
+    config(['demo.sales_history_days' => 35]);
+    $this->seed(DatabaseSeeder::class);
+
+    expect(PaymentOrder::query()->exists())->toBeTrue()
+        ->and(SupplierVoucher::query()
+            ->where('type', SupplierVoucherType::Invoice)
+            ->where('status', SupplierVoucherStatus::Paid)
+            ->exists())->toBeTrue();
 });
 
 it('does not simulate the history twice', function () {
+    // One day is enough: the seeder skips the history when confirmed sales already exist.
+    config(['demo.sales_history_days' => 1]);
+    $this->seed(DatabaseSeeder::class);
+
     $sales = Sale::query()->count();
+
+    expect($sales)->toBeGreaterThan(0);
 
     $this->seed(DatabaseSeeder::class);
 

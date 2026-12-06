@@ -11,6 +11,15 @@ use Tests\TestCase;
 
 uses(TestCase::class);
 
+/*
+ * The workers need committed rows, so this test runs outside RefreshDatabase's transaction.
+ * Wipe the database afterwards: the rows it commits would otherwise leak into the next tests
+ * (e.g. its online warehouse breaks the single-active-online-channel index for the rest of the suite).
+ */
+afterEach(function () {
+    $this->artisan('migrate:fresh', ['--force' => true])->assertSuccessful();
+});
+
 test('serializes simultaneous reservations for the last units on PostgreSQL', function () {
     if (DB::getDriverName() !== 'pgsql') {
         $this->markTestSkipped('Requires PostgreSQL row locks and independent connections.');
