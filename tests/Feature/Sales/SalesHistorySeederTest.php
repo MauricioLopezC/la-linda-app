@@ -20,16 +20,17 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Date;
 
 /**
- * Seeding a few days of history takes seconds, so each test groups several checks over one run.
+ * Seeding the history runs the real sales Actions sale by sale and takes seconds, so one test runs
+ * every check over a single seed instead of seeding once per test.
  */
 beforeEach(function () {
-    config(['demo.sales_history_days' => 10]);
     Date::setTestNow(Date::parse('2026-10-16 15:00:00'));
-
-    $this->seed(DatabaseSeeder::class);
 });
 
-it('simulates invoiced and paid counter and online sales with every cash session closed', function () {
+it('simulates invoiced and paid sales with every cash session closed, and stock consistent with the kardex', function () {
+    config(['demo.sales_history_days' => 10]);
+    $this->seed(DatabaseSeeder::class);
+
     $counterSales = Sale::query()->where('channel', SaleChannel::Mostrador)->where('status', SaleStatus::Confirmed)->count();
     $onlineSales = Sale::query()->where('channel', SaleChannel::Online)->where('status', SaleStatus::Confirmed)->count();
 
@@ -68,9 +69,8 @@ it('simulates invoiced and paid counter and online sales with every cash session
 
     expect(CashSession::query()->where('status', CashSessionStatus::Open)->exists())->toBeFalse()
         ->and(Sale::query()->where('status', SaleStatus::Open)->exists())->toBeFalse();
-});
 
-it('keeps the stock consistent with the kardex, never negative, and delivers the online orders', function () {
+    // The stock matches the kardex, is never negative, and the online orders get delivered.
     expect(StockBalance::query()->where('quantity', '<', 0)->exists())->toBeFalse();
 
     StockBalance::query()->each(function (StockBalance $balance): void {
@@ -93,7 +93,13 @@ it('keeps the stock consistent with the kardex, never negative, and delivers the
 });
 
 it('does not simulate the history twice', function () {
+    // One day is enough: the seeder skips the history when confirmed sales already exist.
+    config(['demo.sales_history_days' => 1]);
+    $this->seed(DatabaseSeeder::class);
+
     $sales = Sale::query()->count();
+
+    expect($sales)->toBeGreaterThan(0);
 
     $this->seed(DatabaseSeeder::class);
 

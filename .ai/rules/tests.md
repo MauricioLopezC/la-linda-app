@@ -16,3 +16,6 @@ A test that runs outside RefreshDatabase's transaction (e.g. `tests/Unit/WebOrde
 
 ## Parallel runs: one suite at a time
 `composer run test` uses `php artisan test --parallel`: each process gets its own `la_linda_testing_test_N` database. Two suites running at once on the same machine (e.g. an agent and a terminal) share those databases and fail at random. If a parallel run fails out of nowhere, rerun it alone before debugging.
+
+## CI shards the suite by tests/.pest/shards.json
+CI runs Pest in 2 parallel shards (`vendor/bin/pest --parallel --shard=N/2`), split by the per-class timings in `tests/.pest/shards.json`. New test classes still run (spread round-robin, with an "out of date" warning), but after adding a slow test file regenerate it with `vendor/bin/pest --parallel --update-shards` and commit it. `php artisan test` can't combine --shard with --parallel, so CI calls Pest directly. Tests run with `withoutVite()` (tests/TestCase.php): don't make them depend on built assets.
