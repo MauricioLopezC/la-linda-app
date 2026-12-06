@@ -9,8 +9,9 @@
     ],
     "license": "MIT",
     "require": {
-        "php": "^8.3",
+        "php": "^8.5",
         "ext-bcmath": "*",
+        "ext-zip": "*",
         "barryvdh/laravel-dompdf": "^3.1.2",
         "inertiajs/inertia-laravel": "^3.0",
         "laravel/chisel": "^0.1.0",
