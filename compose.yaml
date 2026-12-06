@@ -1,0 +1,33 @@
+# Local PostgreSQL for development and tests (same engine as production).
+# Compose reads the DB_* values from .env, so the app and the container always agree.
+# The init script only runs on an empty volume: it creates the test database next to the dev one.
+services:
+    pgsql:
+        image: postgres:17-alpine
+        # `php artisan test --parallel` runs one migrate:fresh per process, each dropping every table in
+        # a single transaction; with many processes the default lock table (64 per transaction) runs out.
+        command: ['postgres', '-c', 'max_locks_per_transaction=256']
+        ports:
+            - '127.0.0.1:${DB_PORT:-5432}:5432'
+        environment:
+            POSTGRES_DB: '${DB_DATABASE:-la_linda}'
+            POSTGRES_USER: '${DB_USERNAME:-la_linda}'
+            POSTGRES_PASSWORD: '${DB_PASSWORD:-secret}'
+        volumes:
+            - pgsql-data:/var/lib/postgresql/data
+        configs:
+            - source: create-testing-database
+              target: /docker-entrypoint-initdb.d/10-create-testing-database.sql
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-q', '-d', '${DB_DATABASE:-la_linda}', '-U', '${DB_USERNAME:-la_linda}']
+            interval: 2s
+            timeout: 5s
+            retries: 15
+
+configs:
+    create-testing-database:
+        content: |
+            CREATE DATABASE la_linda_testing;
+
+volumes:
+    pgsql-data:

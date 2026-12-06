@@ -20,7 +20,6 @@ use App\Models\Pricing\PriceListItem;
 use App\Models\Sales\PointOfSale;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
-use RuntimeException;
 
 beforeEach(function () {
     config([

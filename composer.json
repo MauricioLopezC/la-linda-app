@@ -53,6 +53,7 @@
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan key:generate",
+            "docker compose up -d --wait",
             "@php artisan migrate --force",
             "@php artisan typescript:transform",
             "pnpm install",
@@ -60,6 +61,7 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
+            "docker compose up -d --wait",
             "@php artisan migrate --force",
             "@php artisan dev"
         ],
@@ -91,7 +93,7 @@
             "@php artisan config:clear --ansi",
             "@lint:check",
             "@types:check",
-            "@php artisan test"
+            "@php artisan test --parallel"
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
