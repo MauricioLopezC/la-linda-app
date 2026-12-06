@@ -385,6 +385,7 @@ export default function StoreHome({
       {
         preserveScroll: true,
         onSuccess: () => {
+          router.flushAll();
           toast.success(
             `Agregaste ${qty} ${article.unit_of_measure_abbreviation || 'u.'} de "${article.description}" al carrito`,
           );
