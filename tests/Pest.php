@@ -53,7 +53,7 @@ function something()
 /**
  * Run a statement expected to violate a constraint inside a savepoint. On Postgres a failed
  * statement aborts the whole RefreshDatabase transaction, so a test that keeps querying after
- * an expected QueryException needs the failure contained; SQLite does not care either way.
+ * an expected QueryException needs the failure contained.
  */
 function inSavepoint(Closure $callback): Closure
 {
