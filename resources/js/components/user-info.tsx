@@ -1,17 +1,17 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { useSidebar } from '@/components/ui/sidebar';
 import { useInitials } from '@/hooks/use-initials';
 import type { User } from '@/types';
 
 export function UserInfo({
   user,
   showEmail = false,
+  showDetails = true,
 }: {
   user: User;
   showEmail?: boolean;
+  showDetails?: boolean;
 }) {
   const getInitials = useInitials();
-  const { state } = useSidebar();
 
   return (
     <>
@@ -21,7 +21,7 @@ export function UserInfo({
           {getInitials(user.name)}
         </AvatarFallback>
       </Avatar>
-      {state !== 'collapsed' && (
+      {showDetails && (
         <div className="grid flex-1 text-left text-sm leading-tight">
           <span className="truncate font-medium">{user.name}</span>
           {showEmail && (
