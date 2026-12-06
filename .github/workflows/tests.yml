@@ -9,8 +9,15 @@ on:
 permissions:
   contents: read
 
+# A new push to the same PR cancels the run still going for the previous one (master runs always finish).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The checks of `composer ci:check`, split into jobs that run at the same time.
 jobs:
-  ci:
+  frontend:
+    name: frontend (eslint, prettier, tsc, build)
     runs-on: ubuntu-latest
 
     steps:
@@ -26,6 +33,12 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      - name: Cache vendor
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-php8.5-${{ hashFiles('composer.lock') }}
+
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -35,11 +48,120 @@ jobs:
           node-version: '22'
           cache: pnpm
 
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --no-progress
+          pnpm install --frozen-lockfile
+          cp .env.example .env
+          php artisan key:generate
 
-      - name: Setup Application
-        run: composer setup
+      - name: Generate TypeScript types and Wayfinder routes
+        run: |
+          php artisan typescript:transform
+          php artisan wayfinder:generate --with-form
 
-      - name: Run CI Checks
-        run: composer ci:check
+      - name: ESLint
+        run: pnpm run lint:check
+
+      - name: Prettier
+        run: pnpm run format:check
+
+      - name: TypeScript
+        run: pnpm run types:check
+
+      - name: Quantity tests
+        run: pnpm run test:quantity
+
+      - name: Build
+        run: pnpm run build
+
+  php-static:
+    name: php (pint, phpstan)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Cache vendor
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-php8.5-${{ hashFiles('composer.lock') }}
+
+      # PHPStan's result cache re-analyses only what changed; it invalidates itself on any change
+      # to the analysed files, their dependencies, the config or the vendor packages.
+      - name: Cache PHPStan results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/phpstan
+          key: phpstan-${{ runner.os }}-${{ github.sha }}
+          restore-keys: phpstan-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --no-progress
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Pint
+        run: composer lint:check
+
+      - name: PHPStan
+        run: composer types:check
+
+  pest:
+    name: pest (shard ${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Started first and not awaited, so PostgreSQL boots while PHP and the dependencies install.
+      - name: Start PostgreSQL
+        run: docker compose up -d
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Cache vendor
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-php8.5-${{ hashFiles('composer.lock') }}
+
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --no-progress
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Wait for PostgreSQL
+        run: docker compose up -d --wait
+
+      # Test files are split between the shards by the timings in tests/.pest/shards.json
+      # (regenerate with `vendor/bin/pest --parallel --update-shards`); files missing from it are
+      # still run, spread across the shards. `php artisan test` can't shard in parallel, so Pest runs directly.
+      - name: Run tests
+        run: vendor/bin/pest --parallel --shard=${{ matrix.shard }}/2
