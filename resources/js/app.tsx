@@ -5,6 +5,7 @@ import { initializeTheme } from '@/hooks/use-appearance';
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import StoreLayout from '@/layouts/store-layout';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
@@ -18,6 +19,9 @@ createInertiaApp({
         return AuthLayout;
       case name.startsWith('settings/'):
         return [AppLayout, SettingsLayout];
+      case name.startsWith('ecommerce/') &&
+        !name.startsWith('ecommerce/warehouse-orders/'):
+        return StoreLayout;
       default:
         return AppLayout;
     }
