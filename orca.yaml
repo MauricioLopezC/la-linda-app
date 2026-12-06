@@ -1,0 +1,78 @@
+scripts:
+  setup: |
+    set -euo pipefail
+    cd "$ORCA_WORKTREE_PATH"
+
+    if [ -f "$ORCA_ROOT_PATH/.env" ]; then
+      cp "$ORCA_ROOT_PATH/.env" .env
+    else
+      cp .env.example .env
+    fi
+
+    WT_HASH="$(php -r 'echo substr(hash("sha256", $argv[1]), 0, 8);' "$ORCA_WORKTREE_PATH")"
+    WT_DB="la_linda_wt_${WT_HASH}"
+    WT_TEST_DB="la_linda_wt_${WT_HASH}_testing"
+
+    php -r '
+      $file = ".env";
+      $content = file_get_contents($file);
+      $updates = ["DB_DATABASE" => $argv[1], "DB_TESTING_DATABASE" => $argv[2]];
+      foreach ($updates as $key => $value) {
+        if (preg_match("/^{$key}=/m", $content)) {
+          $content = preg_replace("/^{$key}=.*/m", "{$key}={$value}", $content);
+        } else {
+          $content = rtrim($content) . "\n{$key}={$value}\n";
+        }
+      }
+      file_put_contents($file, $content);
+    ' "$WT_DB" "$WT_TEST_DB"
+
+    composer install --no-interaction --no-progress
+    pnpm install --frozen-lockfile
+
+    if ! grep -qE '^APP_KEY=base64:' .env; then
+      php artisan key:generate --no-interaction
+    fi
+
+    DB_USER="$(grep -E '^DB_USERNAME=' .env | tail -n1 | cut -d= -f2- | tr -d "\"'\r")"
+    DB_USER="${DB_USER:-la_linda}"
+
+    # Reuse the root repo's single PostgreSQL container with isolated logical databases per worktree.
+    COMPOSE=(docker compose -f "$ORCA_ROOT_PATH/compose.yaml" --project-directory "$ORCA_ROOT_PATH")
+    "${COMPOSE[@]}" up -d --wait
+
+    for db in "$WT_DB" "$WT_TEST_DB"; do
+      "${COMPOSE[@]}" exec -T pgsql psql -U "$DB_USER" -d postgres -tc \
+        "SELECT 1 FROM pg_database WHERE datname = '${db}'" | grep -q 1 \
+        || "${COMPOSE[@]}" exec -T pgsql createdb -U "$DB_USER" "$db"
+    done
+
+    php artisan migrate --force --no-interaction
+    php artisan typescript:transform
+    php artisan wayfinder:generate --with-form
+
+  archive: |
+    set -euo pipefail
+
+    WT_HASH="$(php -r 'echo substr(hash("sha256", $argv[1]), 0, 8);' "$ORCA_WORKTREE_PATH")"
+    WT_DB="la_linda_wt_${WT_HASH}"
+    WT_TEST_DB="la_linda_wt_${WT_HASH}_testing"
+
+    ENV_FILE="$ORCA_WORKTREE_PATH/.env"
+    [ -f "$ENV_FILE" ] || ENV_FILE="$ORCA_ROOT_PATH/.env"
+    DB_USER="$(grep -E '^DB_USERNAME=' "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d "\"'\r" || true)"
+    DB_USER="${DB_USER:-la_linda}"
+
+    COMPOSE=(docker compose -f "$ORCA_ROOT_PATH/compose.yaml" --project-directory "$ORCA_ROOT_PATH")
+
+    if ! "${COMPOSE[@]}" exec -T pgsql pg_isready -q -U "$DB_USER" 2>/dev/null; then
+      exit 0
+    fi
+
+    DBS="$("${COMPOSE[@]}" exec -T pgsql psql -U "$DB_USER" -d postgres -tAc \
+      "SELECT datname FROM pg_database WHERE datname = '${WT_DB}' OR datname = '${WT_TEST_DB}' OR starts_with(datname, '${WT_TEST_DB}_test_')")"
+
+    for db in $DBS; do
+      "${COMPOSE[@]}" exec -T pgsql psql -U "$DB_USER" -d postgres -c \
+        "DROP DATABASE IF EXISTS \"${db}\" WITH (FORCE);"
+    done
