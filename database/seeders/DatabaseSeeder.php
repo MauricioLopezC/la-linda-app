@@ -68,12 +68,13 @@ class DatabaseSeeder extends Seeder
 
         // The initial stock load opens the kardex on the first day of the sales history, which
         // then sells and restocks day by day up to today.
+        $previousTestNow = Date::getTestNow();
         Date::setTestNow(SalesHistorySeeder::startsAt());
 
         try {
             $this->call(WarehouseStockSeeder::class);
         } finally {
-            Date::setTestNow();
+            Date::setTestNow($previousTestNow);
         }
 
         $this->call([

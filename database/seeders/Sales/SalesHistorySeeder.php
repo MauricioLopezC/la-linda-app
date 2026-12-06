@@ -188,6 +188,7 @@ class SalesHistorySeeder extends Seeder
         }
 
         $this->random = new Randomizer(new Mt19937(self::RANDOM_SEED));
+        $previousTestNow = Date::getTestNow();
         $this->realNow = CarbonImmutable::now();
         $this->loadCatalog();
 
@@ -235,7 +236,7 @@ class SalesHistorySeeder extends Seeder
                 });
             }
         } finally {
-            Date::setTestNow();
+            Date::setTestNow($previousTestNow);
         }
     }
 
