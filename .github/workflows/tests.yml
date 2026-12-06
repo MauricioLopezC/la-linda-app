@@ -165,3 +165,19 @@ jobs:
       # still run, spread across the shards. `php artisan test` can't shard in parallel, so Pest runs directly.
       - name: Run tests
         run: vendor/bin/pest --parallel --shard=${{ matrix.shard }}/2
+
+  # Aggregator job matching the required `ci` status check on master, so splitting or renaming
+  # jobs above never leaves branch protection waiting for a removed check name.
+  ci:
+    name: ci
+    needs: [frontend, php-static, pest]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verify all CI jobs succeeded
+        run: |
+          if [ "${{ needs.frontend.result }}" != "success" ] || [ "${{ needs.php-static.result }}" != "success" ] || [ "${{ needs.pest.result }}" != "success" ]; then
+            echo "One or more CI jobs did not succeed: frontend=${{ needs.frontend.result }}, php-static=${{ needs.php-static.result }}, pest=${{ needs.pest.result }}"
+            exit 1
+          fi

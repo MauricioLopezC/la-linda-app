@@ -1,21 +1,33 @@
 <?php
 
 use App\Actions\Reporting\GetDashboardRevenues;
+use App\Actions\Sales\AddArticleToSale;
+use App\Actions\Sales\ConfirmSalePayment;
+use App\Actions\Sales\OpenCashSession;
+use App\Actions\Sales\OpenSale;
 use App\Enums\Ecommerce\WebOrderStatus;
+use App\Enums\Purchasing\SupplierVoucherStatus;
+use App\Enums\Purchasing\SupplierVoucherType;
 use App\Enums\Sales\CashMovementType;
 use App\Enums\Sales\CashSessionStatus;
 use App\Enums\Sales\SaleChannel;
 use App\Enums\Sales\SaleStatus;
+use App\Enums\Security\UserRole;
+use App\Models\Catalog\Article;
 use App\Models\Ecommerce\WebOrder;
 use App\Models\Inventory\StockBalance;
 use App\Models\Inventory\StockMovement;
 use App\Models\Inventory\StockMovementItem;
 use App\Models\Inventory\StockMovementType;
 use App\Models\Purchasing\PaymentOrder;
+use App\Models\Purchasing\SupplierVoucher;
 use App\Models\Sales\CashMovement;
 use App\Models\Sales\CashSession;
 use App\Models\Sales\Invoice;
+use App\Models\Sales\PaymentMethod;
+use App\Models\Sales\PointOfSale;
 use App\Models\Sales\Sale;
+use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Support\Facades\Date;
 
@@ -90,6 +102,39 @@ it('simulates invoiced and paid sales with every cash session closed, and stock 
 
     expect(WebOrder::query()->where('status', WebOrderStatus::Delivered)->exists())->toBeTrue()
         ->and(WebOrder::query()->where('status', WebOrderStatus::Pending)->exists())->toBeFalse();
+
+    // Sequences stay in sync after bulk inserts: real Actions can create new records without PK collisions.
+    $cashier = User::query()->where('role', UserRole::Cajero)->firstOrFail();
+    $pointOfSale = PointOfSale::query()->whereHas('warehouse', fn ($q) => $q->where('name', 'Depósito Central'))->firstOrFail();
+    $article = Article::query()->active()->firstOrFail();
+    $cash = PaymentMethod::query()->cash()->firstOrFail();
+
+    app(OpenCashSession::class)->handle([
+        'point_of_sale_id' => $pointOfSale->id,
+        'counts' => [1000 => 5],
+    ], $cashier->id);
+
+    $newSale = app(OpenSale::class)->handle($cashier);
+    app(AddArticleToSale::class)->handle($newSale, ['article_id' => $article->id, 'quantity' => 1]);
+    $newSale->refresh();
+    $confirmedSale = app(ConfirmSalePayment::class)->handle($newSale, [
+        ['payment_method_id' => $cash->id, 'amount' => $newSale->total_amount],
+    ], $cashier);
+
+    expect($confirmedSale->status)->toBe(SaleStatus::Confirmed)
+        ->and($confirmedSale->invoice)->not->toBeNull()
+        ->and($confirmedSale->stockMovement)->not->toBeNull();
+});
+
+it('pays supplier invoices 30 days after restocking', function () {
+    config(['demo.sales_history_days' => 35]);
+    $this->seed(DatabaseSeeder::class);
+
+    expect(PaymentOrder::query()->exists())->toBeTrue()
+        ->and(SupplierVoucher::query()
+            ->where('type', SupplierVoucherType::Invoice)
+            ->where('status', SupplierVoucherStatus::Paid)
+            ->exists())->toBeTrue();
 });
 
 it('does not simulate the history twice', function () {
