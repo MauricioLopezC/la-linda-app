@@ -38,6 +38,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import { dashboard, panel } from '@/routes';
 import { index as articles } from '@/routes/catalog/articles';
@@ -285,6 +286,7 @@ const footerNavItems: NavItem[] = [
 
 export function AppSidebar() {
   const { auth } = usePage().props;
+  const { state } = useSidebar();
 
   const groups = navGroups
     .map((group) => ({
@@ -302,7 +304,7 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <Link href={panel()} prefetch>
-                <AppLogo />
+                <AppLogo showName={state !== 'collapsed'} />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
