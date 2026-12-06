@@ -10,7 +10,7 @@ Construido con Laravel 13 + Inertia/React.
 
 - PHP >= 8.3 (el CI corre sobre 8.5)
 - Composer 2.x
-- Node.js 22.x + npm
+- Node.js 22.x + pnpm (versión fijada en `packageManager` de `package.json`; con Corepack: `corepack enable`)
 
 ## Puesta en marcha
 
@@ -27,8 +27,8 @@ Este comando hace todo lo necesario para levantar el entorno local:
 - `php artisan key:generate`
 - `php artisan migrate --force` (crea `database/database.sqlite` si no existe y corre las
   migraciones)
-- `npm install`
-- `npm run build`
+- `pnpm install`
+- `pnpm run build`
 
 Después, para levantar el servidor de desarrollo (Laravel + Vite + queue):
 
@@ -46,7 +46,7 @@ Cuando bajes cambios del repositorio remoto (`git pull`), corre:
 composer run sync
 ```
 
-Este comando instala nuevas dependencias de PHP y Node (`composer install` y `npm install`) y aplica migraciones pendientes (`php artisan migrate --force`).
+Este comando instala nuevas dependencias de PHP y Node (`composer install` y `pnpm install`) y aplica migraciones pendientes (`php artisan migrate --force`).
 
 > [!TIP]
 > Al ejecutar `composer run dev`, las migraciones pendientes también se ejecutan automáticamente antes de levantar el servidor.

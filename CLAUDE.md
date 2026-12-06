@@ -34,7 +34,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Frontend Bundling
 
-- If the user doesn't see a frontend change reflected in the UI, it could mean they need to run `npm run build`, `npm run dev`, or `composer run dev`. Ask them.
+- If the user doesn't see a frontend change reflected in the UI, it could mean they need to run `pnpm run build`, `pnpm run dev`, or `composer run dev`. Ask them.
 
 ## Documentation Files
 
@@ -162,7 +162,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Vite Error
 
-- If you receive an "Illuminate\Foundation\ViteException: Unable to locate file in Vite manifest" error, you can run `npm run build` or ask the user to run `npm run dev` or `composer run dev`.
+- If you receive an "Illuminate\Foundation\ViteException: Unable to locate file in Vite manifest" error, you can run `pnpm run build` or ask the user to run `pnpm run dev` or `composer run dev`.
 
 === wayfinder/core rules ===
 
@@ -250,7 +250,7 @@ The question isn't "is this a `store`/`update`/`destroy`?" but "is there busines
 
 Outgoing props/responses (what a controller or Action returns to the frontend) are shaped with
 `spatie/laravel-data` objects under `app/Data/{Module}/...`, which auto-generate matching
-TypeScript types (`resources/js/types/generated.d.ts`, run `npm run types:generate` after
+TypeScript types (`resources/js/types/generated.d.ts`, run `pnpm run types:generate` after
 adding/editing one). This is output-only: Form Requests remain the standard for validating
 input. See `.ai/rules/data.md` for the full convention.
 
@@ -261,9 +261,9 @@ also run whichever of these apply to what you touched — they're the same check
 `composer run ci:check`:
 
 - PHP static analysis: `composer run types:check` (PHPStan/Larastan).
-- Frontend lint: `npm run lint:check` (ESLint).
-- Frontend format: `npm run format:check` (Prettier).
-- Frontend types: `npm run types:check` (tsc).
+- Frontend lint: `pnpm run lint:check` (ESLint).
+- Frontend format: `pnpm run format:check` (Prettier).
+- Frontend types: `pnpm run types:check` (tsc).
 
 If the change touches both backend and frontend, `composer run ci:check` runs all of the above
 plus Pint and the test suite in one go.
