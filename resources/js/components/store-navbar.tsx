@@ -145,7 +145,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
 
                       <Link
                         href={cartIndex()}
-                        prefetch
                         onClick={closeMobileMenu}
                         className={mobileLinkClass(isCartActive)}
                       >
@@ -164,7 +163,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
                         <>
                           <Link
                             href={ordersIndex()}
-                            prefetch
                             onClick={closeMobileMenu}
                             className={mobileLinkClass(isOrdersActive)}
                           >
@@ -173,7 +171,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
                           </Link>
                           <Link
                             href={accountShow()}
-                            prefetch
                             onClick={closeMobileMenu}
                             className={mobileLinkClass(isAccountActive)}
                           >
@@ -286,7 +283,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
               <>
                 <Link
                   href={ordersIndex()}
-                  prefetch
                   className={navLinkClass(isOrdersActive)}
                 >
                   <ReceiptText className="size-4" />
@@ -294,7 +290,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
                 </Link>
                 <Link
                   href={accountShow()}
-                  prefetch
                   className={navLinkClass(isAccountActive)}
                 >
                   <UserIcon className="size-4" />
@@ -330,7 +325,7 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
               )}
               aria-label="Carrito de compras"
             >
-              <Link href={cartIndex()} prefetch>
+              <Link href={cartIndex()}>
                 <span className="relative flex items-center">
                   <ShoppingCart className="size-4" />
                   {effectiveCartCount > 0 && (
@@ -381,7 +376,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
                       <Link
                         className="block w-full cursor-pointer"
                         href={accountShow()}
-                        prefetch
                         onClick={cleanup}
                       >
                         <UserIcon className="mr-2 size-4" />
@@ -392,7 +386,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
                       <Link
                         className="block w-full cursor-pointer"
                         href={ordersIndex()}
-                        prefetch
                         onClick={cleanup}
                       >
                         <ReceiptText className="mr-2 size-4" />
@@ -403,7 +396,6 @@ export function StoreNavbar({ breadcrumbs = [] }: Props) {
                       <Link
                         className="block w-full cursor-pointer"
                         href={cartIndex()}
-                        prefetch
                         onClick={cleanup}
                       >
                         <ShoppingCart className="mr-2 size-4" />
