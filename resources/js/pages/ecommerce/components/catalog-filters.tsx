@@ -38,6 +38,8 @@ export type CatalogFiltersProps = {
   onResetFilters: () => void;
 };
 
+const numberFormatter = new Intl.NumberFormat('es-AR');
+
 const SORT_LABELS: Record<string, string> = {
   relevance: 'Más relevantes',
   price_asc: 'Menor precio',
@@ -153,17 +155,18 @@ function PriceRangeForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-1">
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs font-medium text-muted-foreground">
           Precio:
         </span>
-        <div className="flex items-center gap-1">
-          <div className="relative w-20">
-            <span className="absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1">
+          <div className="relative w-24 sm:w-28">
+            <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
               $
             </span>
             <Input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="Mín"
@@ -172,16 +175,17 @@ function PriceRangeForm({
                 setLocalMin(e.target.value);
                 setClientError(null);
               }}
-              className={`h-8 pr-1.5 pl-5 text-xs ${displayedError ? 'border-destructive' : ''}`}
+              className={`h-8 [appearance:textfield] pr-2 pl-5 text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${displayedError ? 'border-destructive' : ''}`}
             />
           </div>
           <span className="text-xs text-muted-foreground">–</span>
-          <div className="relative w-20">
-            <span className="absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
+          <div className="relative w-24 sm:w-28">
+            <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
               $
             </span>
             <Input
               type="number"
+              inputMode="decimal"
               min="0"
               step="any"
               placeholder="Máx"
@@ -190,7 +194,7 @@ function PriceRangeForm({
                 setLocalMax(e.target.value);
                 setClientError(null);
               }}
-              className={`h-8 pr-1.5 pl-5 text-xs ${displayedError ? 'border-destructive' : ''}`}
+              className={`h-8 [appearance:textfield] pr-2 pl-5 text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${displayedError ? 'border-destructive' : ''}`}
             />
           </div>
           <Button
@@ -274,7 +278,7 @@ export function CatalogFilters({
           <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
             Categorías:
           </span>
-          <div className="flex flex-wrap gap-1.5 overflow-x-auto pb-1">
+          <div className="flex [scrollbar-width:none] flex-nowrap gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-x-visible [&::-webkit-scrollbar]:hidden">
             <Button
               type="button"
               size="sm"
@@ -284,7 +288,7 @@ export function CatalogFilters({
                   : 'outline'
               }
               onClick={() => onApplyFilters({ category_id: 'all' })}
-              className="h-8 rounded-full text-xs font-medium"
+              className="h-8 shrink-0 rounded-full text-xs font-medium"
             >
               Todas las categorías
             </Button>
@@ -293,6 +297,7 @@ export function CatalogFilters({
                 key={category.id}
                 type="button"
                 size="sm"
+                title={category.name}
                 variant={
                   filters.category_id === String(category.id)
                     ? 'default'
@@ -301,9 +306,9 @@ export function CatalogFilters({
                 onClick={() =>
                   onApplyFilters({ category_id: String(category.id) })
                 }
-                className="h-8 rounded-full text-xs font-medium"
+                className="h-8 shrink-0 rounded-full text-xs font-medium"
               >
-                {category.name}
+                <span className="max-w-[220px] truncate">{category.name}</span>
               </Button>
             ))}
             {/* Show active subcategory pill if not in root categories */}
@@ -313,13 +318,16 @@ export function CatalogFilters({
                   key={activeCategory.id}
                   type="button"
                   size="sm"
+                  title={activeCategory.name}
                   variant="default"
                   onClick={() =>
                     onApplyFilters({ category_id: String(activeCategory.id) })
                   }
-                  className="h-8 rounded-full text-xs font-medium"
+                  className="h-8 shrink-0 rounded-full text-xs font-medium"
                 >
-                  {activeCategory.name}
+                  <span className="max-w-[220px] truncate">
+                    {activeCategory.name}
+                  </span>
                 </Button>
               )}
           </div>
@@ -408,13 +416,16 @@ export function CatalogFilters({
           {hasSearch && (
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              title={`Búsqueda: "${filters.search}"`}
+              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
             >
-              Búsqueda: &ldquo;{filters.search}&rdquo;
+              <span className="max-w-[200px] truncate sm:max-w-xs">
+                Búsqueda: &ldquo;{filters.search}&rdquo;
+              </span>
               <button
                 type="button"
                 onClick={() => onApplyFilters({ search: '' })}
-                className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                className="shrink-0 rounded-full p-0.5 hover:bg-muted-foreground/20"
                 aria-label="Quitar filtro de búsqueda"
               >
                 <X className="size-3" />
@@ -425,13 +436,16 @@ export function CatalogFilters({
           {hasCategory && (
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              title={`Categoría: ${categoryLabel}`}
+              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
             >
-              Categoría: {categoryLabel}
+              <span className="max-w-[200px] truncate sm:max-w-xs">
+                Categoría: {categoryLabel}
+              </span>
               <button
                 type="button"
                 onClick={() => onApplyFilters({ category_id: 'all' })}
-                className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                className="shrink-0 rounded-full p-0.5 hover:bg-muted-foreground/20"
                 aria-label="Quitar filtro de categoría"
               >
                 <X className="size-3" />
@@ -442,13 +456,16 @@ export function CatalogFilters({
           {hasBrand && (
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              title={`Marca: ${brandLabel}`}
+              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
             >
-              Marca: {brandLabel}
+              <span className="max-w-[200px] truncate sm:max-w-xs">
+                Marca: {brandLabel}
+              </span>
               <button
                 type="button"
                 onClick={() => onApplyFilters({ brand_id: 'all' })}
-                className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                className="shrink-0 rounded-full p-0.5 hover:bg-muted-foreground/20"
                 aria-label="Quitar filtro de marca"
               >
                 <X className="size-3" />
@@ -459,17 +476,19 @@ export function CatalogFilters({
           {(hasMinPrice || hasMaxPrice) && (
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
             >
-              {hasMinPrice && hasMaxPrice
-                ? `Precio: $${filters.min_price} – $${filters.max_price}`
-                : hasMinPrice
-                  ? `Precio mín: $${filters.min_price}`
-                  : `Precio máx: $${filters.max_price}`}
+              <span className="max-w-[200px] truncate tabular-nums sm:max-w-xs">
+                {hasMinPrice && hasMaxPrice
+                  ? `Precio: $${filters.min_price} – $${filters.max_price}`
+                  : hasMinPrice
+                    ? `Precio mín: $${filters.min_price}`
+                    : `Precio máx: $${filters.max_price}`}
+              </span>
               <button
                 type="button"
                 onClick={() => onApplyFilters({ min_price: '', max_price: '' })}
-                className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                className="shrink-0 rounded-full p-0.5 hover:bg-muted-foreground/20"
                 aria-label="Quitar filtro de precio"
               >
                 <X className="size-3" />
@@ -480,13 +499,15 @@ export function CatalogFilters({
           {hasCustomSort && (
             <Badge
               variant="secondary"
-              className="gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
             >
-              Orden: {SORT_LABELS[filters.sort] || filters.sort}
+              <span className="max-w-[200px] truncate sm:max-w-xs">
+                Orden: {SORT_LABELS[filters.sort] || filters.sort}
+              </span>
               <button
                 type="button"
                 onClick={() => onApplyFilters({ sort: 'relevance' })}
-                className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                className="shrink-0 rounded-full p-0.5 hover:bg-muted-foreground/20"
                 aria-label="Quitar orden personalizado"
               >
                 <X className="size-3" />
@@ -508,13 +529,15 @@ export function CatalogFilters({
       )}
 
       {/* Results Count Bar */}
-      <div className="flex items-center justify-between border-t border-border/40 pt-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2 text-xs text-muted-foreground">
         <span>
-          {totalArticles === 1
-            ? '1 artículo disponible'
-            : isFiltered
-              ? `${totalArticles} artículos encontrados`
-              : `${totalArticles} artículos disponibles`}
+          {isFiltered
+            ? totalArticles === 1
+              ? '1 artículo encontrado'
+              : `${numberFormatter.format(totalArticles)} artículos encontrados`
+            : totalArticles === 1
+              ? '1 artículo disponible'
+              : `${numberFormatter.format(totalArticles)} artículos disponibles`}
         </span>
         {isFiltered && (
           <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground">

@@ -4,6 +4,7 @@ import {
   Barcode,
   CheckCircle2,
   FilterX,
+  Loader2,
   Minus,
   Package,
   PackageSearch,
@@ -144,21 +145,23 @@ function ArticleCard({
           size="card"
         />
 
-        {/* Category Badge */}
-        <Badge
-          variant="secondary"
-          className="absolute top-3 left-3 border border-border/60 bg-background/90 text-xs font-normal backdrop-blur-xs"
-        >
-          {article.category_name}
-        </Badge>
-
-        {/* Particular Price Badge */}
-        {article.is_particular_price && (
-          <Badge className="absolute top-9 left-3 gap-1 bg-primary text-[10px] font-medium text-primary-foreground shadow-xs">
-            <Tag className="size-2.5" />
-            Precio preferencial
+        {/* Top-left Badges Stack (constrained away from Quick View button) */}
+        <div className="pointer-events-none absolute top-3 right-13 left-3 flex flex-col items-start gap-1.5">
+          <Badge
+            variant="secondary"
+            title={article.category_name}
+            className="pointer-events-auto max-w-full border border-border/60 bg-background/90 text-xs font-normal backdrop-blur-xs"
+          >
+            <span className="truncate">{article.category_name}</span>
           </Badge>
-        )}
+
+          {article.is_particular_price && (
+            <Badge className="pointer-events-auto max-w-full gap-1 bg-primary text-[10px] font-medium text-primary-foreground shadow-xs">
+              <Tag className="size-2.5 shrink-0" />
+              <span className="truncate">Precio preferencial</span>
+            </Badge>
+          )}
+        </div>
 
         {/* Quick View Button (Magnifying Glass) */}
         <Button
@@ -175,11 +178,14 @@ function ArticleCard({
       </div>
 
       {/* Article Info Body */}
-      <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-3 p-4">
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
             {article.brand_name ? (
-              <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+              <span
+                title={article.brand_name}
+                className="min-w-0 truncate text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+              >
                 {article.brand_name}
               </span>
             ) : (
@@ -209,7 +215,7 @@ function ArticleCard({
             )}
           </div>
           <h3
-            className="line-clamp-2 min-h-[2.75rem] cursor-pointer text-base leading-snug font-bold text-foreground transition-colors hover:text-primary"
+            className="line-clamp-2 min-h-[2.75rem] cursor-pointer text-base leading-snug font-bold [overflow-wrap:anywhere] text-foreground transition-colors hover:text-primary"
             title={article.description}
             onClick={() => onPreview(article)}
           >
@@ -223,17 +229,17 @@ function ArticleCard({
         {/* Price and Add to Cart Section */}
         <div className="space-y-3 border-t border-border/50 pt-2.5">
           <div>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-2xl font-extrabold tracking-tight text-foreground">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <span className="text-xl font-extrabold tracking-tight whitespace-nowrap text-foreground tabular-nums xl:text-2xl">
                 {article.formatted_price}
               </span>
-              <span className="text-xs font-medium text-muted-foreground">
+              <span className="shrink-0 text-xs font-medium text-muted-foreground">
                 /{article.unit_of_measure_abbreviation || 'u'}
               </span>
             </div>
             {article.is_particular_price && (
               <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-primary">
-                <Tag className="size-3" />
+                <Tag className="size-3 shrink-0" />
                 Precio de tu lista particular
               </p>
             )}
@@ -241,7 +247,7 @@ function ArticleCard({
 
           {/* Quantity Stepper and Add Button */}
           <div className="flex items-center gap-2">
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+            <div className="flex shrink-0 items-center rounded-lg border border-border bg-muted/30 p-0.5">
               <Button
                 type="button"
                 variant="ghost"
@@ -294,16 +300,25 @@ function ArticleCard({
             <Button
               type="button"
               disabled={isOutOfStock || isAdding}
+              aria-busy={isAdding}
               variant={isOutOfStock ? 'secondary' : 'default'}
-              className="h-8 flex-1 gap-1.5 text-xs font-semibold"
+              className="h-8 min-w-0 flex-1 gap-1.5 px-2.5 text-xs font-semibold"
               onClick={() => onAddToCart(article, qty)}
             >
               {isOutOfStock ? (
                 'Sin stock'
+              ) : isAdding ? (
+                <>
+                  <Loader2
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span className="sr-only">Añadiendo...</span>
+                </>
               ) : (
                 <>
-                  <ShoppingCart className="size-3.5" />
-                  {isAdding ? 'Añadiendo...' : 'Añadir'}
+                  <ShoppingCart className="size-3.5 shrink-0" />
+                  Añadir
                 </>
               )}
             </Button>
@@ -578,11 +593,14 @@ export default function StoreHome({
                 <PackageSearch className="size-8" />
               </div>
               <h3 className="text-lg font-bold text-foreground">
-                No encontramos productos
+                {isFiltered
+                  ? 'No encontramos productos'
+                  : 'Aún no hay productos disponibles'}
               </h3>
               <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-                No hay artículos que coincidan con tu búsqueda o en la categoría
-                seleccionada.
+                {isFiltered
+                  ? 'No hay artículos que coincidan con tu búsqueda o los filtros seleccionados.'
+                  : 'Todavía no hay artículos publicados en la tienda online. Volvé a consultar pronto.'}
               </p>
               {isFiltered && (
                 <Button
@@ -640,7 +658,7 @@ export default function StoreHome({
         onOpenChange={(open) => !open && setPreviewArticle(null)}
       >
         {previewArticle && (
-          <DialogContent className="overflow-hidden p-0 sm:max-w-xl md:max-w-2xl">
+          <DialogContent className="max-h-[90dvh] overflow-y-auto p-0 sm:max-w-xl md:max-w-2xl">
             <div className="grid grid-cols-1 md:grid-cols-2">
               {/* Modal Left: Product Graphic */}
               <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden border-b border-border bg-muted/20 md:border-r md:border-b-0">
@@ -651,30 +669,38 @@ export default function StoreHome({
                   size="modal"
                 />
 
-                <Badge
-                  variant="secondary"
-                  className="absolute top-4 left-4 border border-border/60 bg-background/90 text-xs backdrop-blur-xs"
-                >
-                  {previewArticle.category_name}
-                </Badge>
-
-                {previewArticle.is_particular_price && (
-                  <Badge className="absolute top-4 right-4 gap-1 bg-primary text-xs font-medium text-primary-foreground">
-                    <Tag className="size-3" />
-                    Precio preferencial
+                <div className="pointer-events-none absolute top-4 right-12 left-4 flex flex-col items-start gap-1.5">
+                  <Badge
+                    variant="secondary"
+                    title={previewArticle.category_name}
+                    className="pointer-events-auto max-w-full border border-border/60 bg-background/90 text-xs backdrop-blur-xs"
+                  >
+                    <span className="truncate">
+                      {previewArticle.category_name}
+                    </span>
                   </Badge>
-                )}
+
+                  {previewArticle.is_particular_price && (
+                    <Badge className="pointer-events-auto max-w-full gap-1 bg-primary text-xs font-medium text-primary-foreground">
+                      <Tag className="size-3 shrink-0" />
+                      <span className="truncate">Precio preferencial</span>
+                    </Badge>
+                  )}
+                </div>
               </div>
 
               {/* Modal Right: Full Information */}
-              <div className="flex flex-col justify-between p-6">
+              <div className="flex min-w-0 flex-col justify-between p-6">
                 <DialogHeader className="space-y-1.5 text-left">
                   {previewArticle.brand_name && (
-                    <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                    <span
+                      title={previewArticle.brand_name}
+                      className="truncate pr-6 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+                    >
                       {previewArticle.brand_name}
                     </span>
                   )}
-                  <DialogTitle className="text-xl leading-snug font-bold text-foreground">
+                  <DialogTitle className="pr-6 text-xl leading-snug font-bold [overflow-wrap:anywhere] text-foreground">
                     {previewArticle.description}
                   </DialogTitle>
                   <DialogDescription className="text-xs text-muted-foreground">
@@ -685,45 +711,47 @@ export default function StoreHome({
 
                 {/* Technical Details Badges */}
                 <div className="my-4 space-y-2 rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="shrink-0 font-medium text-foreground">
                       Código interno:
                     </span>
-                    <span className="font-mono">
+                    <span className="text-right font-mono break-all">
                       {previewArticle.internal_code}
                     </span>
                   </div>
                   {previewArticle.barcode && (
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1 font-medium text-foreground">
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="flex shrink-0 items-center gap-1 font-medium text-foreground">
                         <Barcode className="size-3.5" /> Código de barras:
                       </span>
-                      <span className="font-mono">
+                      <span className="text-right font-mono break-all">
                         {previewArticle.barcode}
                       </span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="shrink-0 font-medium text-foreground">
                       Lista aplicada:
                     </span>
-                    <span>{previewArticle.price_list_name}</span>
+                    <span className="text-right [overflow-wrap:anywhere]">
+                      {previewArticle.price_list_name}
+                    </span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="shrink-0 font-medium text-foreground">
                       Admite decimales:
                     </span>
-                    <span>
+                    <span className="text-right">
                       {previewArticle.allows_decimals
                         ? 'Sí (por peso)'
                         : 'No (entero)'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="shrink-0 font-medium text-foreground">
                       Disponibilidad:
                     </span>
-                    <div>
+                    <div className="shrink-0">
                       {previewArticle.availability_status === 'sin_stock' ? (
                         <Badge
                           variant="destructive"
@@ -754,17 +782,17 @@ export default function StoreHome({
                 {/* Price and Cart Actions */}
                 <div className="space-y-4 border-t border-border/60 pt-4">
                   <div>
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-3xl font-extrabold tracking-tight text-foreground">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                      <span className="text-2xl font-extrabold tracking-tight whitespace-nowrap text-foreground tabular-nums sm:text-3xl">
                         {previewArticle.formatted_price}
                       </span>
-                      <span className="text-sm font-medium text-muted-foreground">
+                      <span className="shrink-0 text-sm font-medium text-muted-foreground">
                         /{previewArticle.unit_of_measure_abbreviation || 'u'}
                       </span>
                     </div>
                     {previewArticle.is_particular_price && (
                       <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-primary">
-                        <Tag className="size-3.5" />
+                        <Tag className="size-3.5 shrink-0" />
                         Precio preferencial asignado a tu cuenta
                       </p>
                     )}
@@ -786,7 +814,7 @@ export default function StoreHome({
 
                     return (
                       <div className="flex items-center gap-3">
-                        <div className="flex items-center rounded-lg border border-border bg-muted/30 p-1">
+                        <div className="flex shrink-0 items-center rounded-lg border border-border bg-muted/30 p-1">
                           <Button
                             type="button"
                             variant="ghost"
@@ -844,10 +872,11 @@ export default function StoreHome({
                             isPreviewOutOfStock ||
                             loadingArticleId === previewArticle.id
                           }
+                          aria-busy={loadingArticleId === previewArticle.id}
                           variant={
                             isPreviewOutOfStock ? 'secondary' : 'default'
                           }
-                          className="flex-1 gap-2"
+                          className="min-w-0 flex-1 gap-2"
                           onClick={() => {
                             handleAddToCart(previewArticle);
                             setPreviewArticle(null);
@@ -855,12 +884,20 @@ export default function StoreHome({
                         >
                           {isPreviewOutOfStock ? (
                             'Sin stock'
+                          ) : loadingArticleId === previewArticle.id ? (
+                            <>
+                              <Loader2
+                                className="size-4 animate-spin"
+                                aria-hidden="true"
+                              />
+                              <span className="sr-only">Añadiendo...</span>
+                            </>
                           ) : (
                             <>
-                              <ShoppingCart className="size-4" />
-                              {loadingArticleId === previewArticle.id
-                                ? 'Añadiendo...'
-                                : 'Añadir al carrito'}
+                              <ShoppingCart className="size-4 shrink-0" />
+                              <span className="truncate">
+                                Añadir al carrito
+                              </span>
                             </>
                           )}
                         </Button>
