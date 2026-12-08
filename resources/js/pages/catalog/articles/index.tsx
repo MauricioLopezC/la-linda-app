@@ -1,26 +1,19 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import {
-  Ban,
-  ImagePlus,
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-  Truck,
-  Upload,
-} from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ImagePlus, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   destroy,
   store,
   update,
 } from '@/actions/App/Http/Controllers/Catalog/ArticleController';
+import { DataTable } from '@/components/data-table';
+import type {
+  ServerPaginatedData,
+  ServerSortState,
+} from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import SortableTableHead from '@/components/sortable-table-head';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -39,17 +32,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import { index } from '@/routes/catalog/articles';
 import type { BreadcrumbItem } from '@/types';
+import { createArticleColumns } from './columns';
 import ManageArticleSuppliersDialog from './components/manage-article-suppliers-dialog';
 
 type Article = App.Data.Catalog.ArticleData;
@@ -59,21 +45,21 @@ type UnitOfMeasure = App.Data.Catalog.UnitOfMeasureData;
 type Supplier = App.Data.Purchasing.SupplierData;
 type VatRate = App.Data.Pricing.VatRateData;
 
-type SortColumn =
-  | 'internal_code'
-  | 'description'
-  | 'category_name'
-  | 'brand_name'
-  | 'unit_of_measure_name'
-  | 'status';
+type ArticleFilters = {
+  search: string;
+  sort: string;
+  direction: 'asc' | 'desc';
+  per_page: number;
+};
 
 type Props = {
-  articles: Article[];
+  articles: ServerPaginatedData<Article>;
   categories: Category[];
   brands: Brand[];
   unitsOfMeasure: UnitOfMeasure[];
   vatRates?: VatRate[];
   availableSuppliers: Supplier[];
+  filters: ArticleFilters;
 };
 
 type ArticleFormData = {
@@ -109,27 +95,22 @@ const emptyForm: ArticleFormData = {
   remove_image: false,
 };
 
-const statusBadgeVariant = (status: string) => {
-  return status === 'active' ? ('default' as const) : ('secondary' as const);
-};
-
 export default function ArticlesIndex({
-  articles = [],
+  articles,
   categories = [],
   brands = [],
   unitsOfMeasure = [],
   vatRates = [],
   availableSuppliers = [],
+  filters,
 }: Props) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sortColumn, setSortColumn] = useState<SortColumn>('description');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [searchTerm, setSearchTerm] = useState(filters.search ?? '');
+  const [isTableLoading, setIsTableLoading] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [managingSuppliersArticle, setManagingSuppliersArticle] =
     useState<Article | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const createForm = useForm<ArticleFormData>(emptyForm);
   const editForm = useForm<ArticleFormData>(emptyForm);
@@ -167,71 +148,92 @@ export default function ArticlesIndex({
   const subcategoriesOf = (rootId: string) =>
     categories.filter((category) => String(category.parent_id) === rootId);
 
-  const categoryPath = (categoryId: number) => {
-    const category = categories.find((c) => c.id === categoryId);
+  const categoryPath = useCallback(
+    (categoryId: number) => {
+      const category = categories.find((c) => c.id === categoryId);
 
-    if (!category) {
-      return '—';
+      if (!category) {
+        return '—';
+      }
+
+      if (!category.parent_id) {
+        return category.name;
+      }
+
+      const parent = categories.find((c) => c.id === category.parent_id);
+
+      return parent ? `${parent.name} > ${category.name}` : category.name;
+    },
+    [categories],
+  );
+
+  const navigateTable = useCallback(
+    (overrides: {
+      search?: string;
+      sort?: string;
+      direction?: 'asc' | 'desc';
+      page?: number;
+      per_page?: number;
+    }) => {
+      const nextSearch = overrides.search ?? searchTerm;
+      const nextSort = overrides.sort ?? filters.sort;
+      const nextDirection = overrides.direction ?? filters.direction;
+      const nextPerPage = overrides.per_page ?? filters.per_page;
+      const nextPage = overrides.page;
+
+      const query: Record<string, string | number | undefined> = {
+        search: nextSearch.trim() || undefined,
+        sort: nextSort !== 'description' ? nextSort : undefined,
+        direction: nextDirection !== 'asc' ? nextDirection : undefined,
+        per_page: nextPerPage !== 10 ? nextPerPage : undefined,
+        page: nextPage && nextPage > 1 ? nextPage : undefined,
+      };
+
+      router.get(
+        index.url({ query }),
+        {},
+        {
+          preserveState: true,
+          preserveScroll: true,
+          replace: true,
+          only: ['articles', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
+        },
+      );
+    },
+    [searchTerm, filters.sort, filters.direction, filters.per_page],
+  );
+
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value);
+
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
     }
 
-    if (!category.parent_id) {
-      return category.name;
-    }
-
-    const parent = categories.find((c) => c.id === category.parent_id);
-
-    return parent ? `${parent.name} > ${category.name}` : category.name;
+    searchTimeoutRef.current = setTimeout(() => {
+      navigateTable({ search: value, page: 1 });
+    }, 300);
   };
 
-  const handleSort = (column: string) => {
-    if (sortColumn === column) {
-      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortColumn(column as SortColumn);
-      setSortDirection('asc');
-    }
-  };
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, []);
 
-  const filteredArticles = articles.filter((article) => {
-    const term = searchTerm.trim().toLowerCase();
-
-    return (
-      article.description.toLowerCase().includes(term) ||
-      article.internal_code.toLowerCase().includes(term) ||
-      (article.barcode ?? '').toLowerCase().includes(term) ||
-      (article.brand_name ?? '').toLowerCase().includes(term) ||
-      article.unit_of_measure_name.toLowerCase().includes(term)
-    );
-  });
-
-  const sortedArticles = [...filteredArticles].sort((a, b) => {
-    let aVal = '';
-    let bVal = '';
-
-    if (sortColumn === 'category_name') {
-      aVal = categoryPath(a.category_id);
-      bVal = categoryPath(b.category_id);
-    } else if (sortColumn === 'brand_name') {
-      aVal = a.brand_name ?? '';
-      bVal = b.brand_name ?? '';
-    } else {
-      aVal = a[sortColumn] ?? '';
-      bVal = b[sortColumn] ?? '';
-    }
-
-    const cmp = aVal.localeCompare(bVal, 'es', {
-      numeric: true,
-      sensitivity: 'base',
-    });
-
-    return sortDirection === 'asc' ? cmp : -cmp;
-  });
-
-  const totalPages = Math.max(1, Math.ceil(sortedArticles.length / PAGE_SIZE));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedArticles = sortedArticles.slice(
-    (safeCurrentPage - 1) * PAGE_SIZE,
-    safeCurrentPage * PAGE_SIZE,
+  const handleServerSortChange = useCallback(
+    (next: ServerSortState) => {
+      navigateTable({
+        sort: next.column,
+        direction: next.direction,
+        page: 1,
+      });
+    },
+    [navigateTable],
   );
 
   const openCreate = () => {
@@ -245,37 +247,42 @@ export default function ArticlesIndex({
     setIsCreateOpen(true);
   };
 
-  const openEdit = (article: Article) => {
-    const category = categories.find((c) => c.id === article.category_id);
-    const rootId = category?.parent_id
-      ? String(category.parent_id)
-      : String(article.category_id);
-    const subcategoryId = category?.parent_id
-      ? String(article.category_id)
-      : NO_SUBCATEGORY;
-
-    editForm.setData({
-      description: article.description,
-      internal_code: article.internal_code,
-      barcode: article.barcode ?? '',
-      category_id: rootId,
-      subcategory_id: subcategoryId,
-      brand_id: article.brand_id ? String(article.brand_id) : NO_BRAND,
-      unit_of_measure_id: String(article.unit_of_measure_id),
-      vat_rate_id: article.vat_rate_id ? String(article.vat_rate_id) : '',
-      status: article.status,
-      is_online_publishable: article.is_online_publishable,
-      image: null,
-      remove_image: false,
-    });
-    editForm.clearErrors();
-
-    if (editFileInputRef.current) {
+  useEffect(() => {
+    if (editingArticle && editFileInputRef.current) {
       editFileInputRef.current.value = '';
     }
+  }, [editingArticle]);
 
-    setEditingArticle(article);
-  };
+  const openEdit = useCallback(
+    (article: Article) => {
+      const category = categories.find((c) => c.id === article.category_id);
+      const rootId = category?.parent_id
+        ? String(category.parent_id)
+        : String(article.category_id);
+      const subcategoryId = category?.parent_id
+        ? String(article.category_id)
+        : NO_SUBCATEGORY;
+
+      editForm.setData({
+        description: article.description,
+        internal_code: article.internal_code,
+        barcode: article.barcode ?? '',
+        category_id: rootId,
+        subcategory_id: subcategoryId,
+        brand_id: article.brand_id ? String(article.brand_id) : NO_BRAND,
+        unit_of_measure_id: String(article.unit_of_measure_id),
+        vat_rate_id: article.vat_rate_id ? String(article.vat_rate_id) : '',
+        status: article.status,
+        is_online_publishable: article.is_online_publishable,
+        image: null,
+        remove_image: false,
+      });
+      editForm.clearErrors();
+
+      setEditingArticle(article);
+    },
+    [categories, editForm],
+  );
 
   const resolveCategoryId = (data: ArticleFormData) =>
     data.subcategory_id && data.subcategory_id !== NO_SUBCATEGORY
@@ -340,7 +347,7 @@ export default function ArticlesIndex({
     });
   };
 
-  const deactivate = (article: Article) => {
+  const deactivate = useCallback((article: Article) => {
     router.delete(destroy.url({ article: article.id }), {
       preserveScroll: true,
       onSuccess: () =>
@@ -348,7 +355,7 @@ export default function ArticlesIndex({
       onError: (errors) =>
         toast.error(errors.article ?? 'No se pudo dar de baja el artículo'),
     });
-  };
+  }, []);
 
   const formFields = (form: typeof createForm, prefix: 'create' | 'edit') => (
     <div className="grid gap-4 py-4">
@@ -637,6 +644,17 @@ export default function ArticlesIndex({
     </div>
   );
 
+  const columns = useMemo(
+    () =>
+      createArticleColumns({
+        getCategoryPath: categoryPath,
+        onManageSuppliers: setManagingSuppliersArticle,
+        onEdit: openEdit,
+        onDeactivate: deactivate,
+      }),
+    [categoryPath, openEdit, deactivate],
+  );
+
   return (
     <>
       <Head title="Artículos" />
@@ -645,168 +663,54 @@ export default function ArticlesIndex({
           title="Artículos"
           description="Administrá el catálogo único de artículos compartido por sucursales y canales."
         />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por descripción, código interno o de barras..."
-              value={searchTerm}
-              onChange={(event) => {
-                setSearchTerm(event.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-9"
-            />
-          </div>
-          <Button onClick={openCreate}>
-            <Plus className="mr-1.5 size-4" />
-            Nuevo artículo
-          </Button>
-        </div>
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <SortableTableHead
-                  column="internal_code"
-                  label="Código interno"
-                  currentColumn={sortColumn}
-                  direction={sortDirection}
-                  onSort={handleSort}
-                  className="w-32"
-                />
-                <SortableTableHead
-                  column="description"
-                  label="Descripción"
-                  currentColumn={sortColumn}
-                  direction={sortDirection}
-                  onSort={handleSort}
-                  className="min-w-[200px]"
-                />
-                <SortableTableHead
-                  column="category_name"
-                  label="Categoría"
-                  currentColumn={sortColumn}
-                  direction={sortDirection}
-                  onSort={handleSort}
-                  className="w-44"
-                />
-                <SortableTableHead
-                  column="brand_name"
-                  label="Marca"
-                  currentColumn={sortColumn}
-                  direction={sortDirection}
-                  onSort={handleSort}
-                  className="w-32"
-                />
-                <SortableTableHead
-                  column="unit_of_measure_name"
-                  label="Unidad"
-                  currentColumn={sortColumn}
-                  direction={sortDirection}
-                  onSort={handleSort}
-                  className="w-24"
-                />
-                <TableHead className="w-20">IVA</TableHead>
-                <SortableTableHead
-                  column="status"
-                  label="Estado"
-                  currentColumn={sortColumn}
-                  direction={sortDirection}
-                  onSort={handleSort}
-                  className="w-28"
-                />
-                <TableHead className="w-36 text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredArticles.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={8}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron artículos registrados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedArticles.map((article) => (
-                  <TableRow key={article.id}>
-                    <TableCell className="font-medium">
-                      {article.internal_code}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2.5">
-                        {article.image_url && (
-                          <img
-                            src={article.image_url}
-                            alt={article.description}
-                            className="size-8 shrink-0 rounded border border-border bg-background object-contain p-0.5"
-                          />
-                        )}
-                        <span>{article.description}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>{categoryPath(article.category_id)}</TableCell>
-                    <TableCell>{article.brand_name ?? '—'}</TableCell>
-                    <TableCell>{article.unit_of_measure_name}</TableCell>
-                    <TableCell>
-                      {article.vat_rate_percentage !== null &&
-                      article.vat_rate_percentage !== undefined
-                        ? `${article.vat_rate_percentage}%`
-                        : '—'}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={statusBadgeVariant(article.status)}>
-                        {article.status_label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setManagingSuppliersArticle(article)}
-                        aria-label={`Gestionar proveedores de ${article.description}`}
-                        title="Proveedores"
-                      >
-                        <Truck className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEdit(article)}
-                        aria-label={`Editar ${article.description}`}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => deactivate(article)}
-                        disabled={article.status === 'inactive'}
-                        aria-label={`Dar de baja ${article.description}`}
-                        title={
-                          article.status === 'inactive'
-                            ? 'Ya está inactivo'
-                            : 'Dar de baja (inactivar)'
-                        }
-                      >
-                        <Ban className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        <TablePagination
-          currentPage={safeCurrentPage}
-          totalPages={totalPages}
-          totalItems={filteredArticles.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setCurrentPage}
+        <DataTable
+          tableId="catalog.articles"
+          columns={columns}
+          data={articles.data}
+          getRowId={(article) => String(article.id)}
           entityName="artículos"
+          emptyMessage="No se encontraron artículos registrados."
+          isLoading={isTableLoading}
+          serverSorting={{
+            state: {
+              column: filters.sort,
+              direction: filters.direction,
+            },
+            onChange: handleServerSortChange,
+          }}
+          serverPagination={{
+            meta: articles,
+            onPageChange: (page) => navigateTable({ page }),
+            onPageSizeChange: (perPage) =>
+              navigateTable({ per_page: perPage, page: 1 }),
+          }}
+          toolbar={
+            <div className="relative w-full max-w-sm">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Buscar por descripción, código interno o de barras..."
+                value={searchTerm}
+                onChange={(event) => handleSearchChange(event.target.value)}
+                className="pr-8 pl-9"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => handleSearchChange('')}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          }
+          toolbarActions={
+            <Button onClick={openCreate}>
+              <Plus className="mr-1.5 size-4" />
+              Nuevo artículo
+            </Button>
+          }
         />
       </div>
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
@@ -859,8 +763,9 @@ export default function ArticlesIndex({
       <ManageArticleSuppliersDialog
         article={
           managingSuppliersArticle
-            ? (articles.find((a) => a.id === managingSuppliersArticle.id) ??
-              managingSuppliersArticle)
+            ? (articles.data.find(
+                (a) => a.id === managingSuppliersArticle.id,
+              ) ?? managingSuppliersArticle)
             : null
         }
         open={managingSuppliersArticle !== null}
