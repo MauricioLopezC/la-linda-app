@@ -33,11 +33,12 @@ use Illuminate\Support\Carbon;
  * @property ArticleStatus $status
  * @property bool $is_online_publishable
  * @property string|null $image_url
+ * @property string|null $image_path
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property VatRate|null $vatRate
  */
-#[Fillable(['description', 'internal_code', 'barcode', 'category_id', 'brand_id', 'unit_of_measure_id', 'vat_rate_id', 'status', 'is_online_publishable', 'image_url'])]
+#[Fillable(['description', 'internal_code', 'barcode', 'category_id', 'brand_id', 'unit_of_measure_id', 'vat_rate_id', 'status', 'is_online_publishable', 'image_url', 'image_path'])]
 class Article extends Model
 {
     /** @use HasFactory<ArticleFactory> */
@@ -170,6 +171,23 @@ class Article extends Model
     public function allowsDecimalQuantity(): bool
     {
         return $this->unitOfMeasure?->allowsDecimals() ?? false;
+    }
+
+    /**
+     * Return the URL used by the UI to display this article's image.
+     * Uploaded images are served through the application route; seeded/legacy
+     * articles fall back to the stored `image_url`.
+     */
+    public function resolvedImageUrl(): ?string
+    {
+        if ($this->image_path !== null && $this->image_path !== '') {
+            return route('articles.image', [
+                'article' => $this->id,
+                'v' => substr(md5($this->image_path), 0, 12),
+            ], false);
+        }
+
+        return $this->image_url;
     }
 
     /** @return array<string, string> */

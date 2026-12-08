@@ -7,6 +7,8 @@ use App\Models\Catalog\UnitOfMeasure;
 use App\Models\Pricing\VatRate;
 use App\Models\User;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function articlePayload(array $overrides = []): array
@@ -261,4 +263,151 @@ test('article management exposes active vat rates and article vat rate', functio
             ->where('vatRates.0.id', $vatRate->id)
             ->where('articles.0.vat_rate_percentage', 21)
         );
+});
+
+function fakeArticleImage(string $name = 'producto.png', int $extraBytes = 0): UploadedFile
+{
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+
+    return UploadedFile::fake()->createWithContent(
+        $name,
+        $extraBytes > 0 ? $png.str_repeat("\0", $extraBytes) : $png,
+    );
+}
+
+test('user can create an article with an uploaded image served through the app', function () {
+    Storage::fake();
+    $user = User::factory()->create();
+    $file = fakeArticleImage('duraznos.png');
+
+    $this->actingAs($user)->post(route('catalog.articles.store'), articlePayload([
+        'image' => $file,
+    ]))->assertSessionHasNoErrors();
+
+    $article = Article::firstOrFail();
+
+    expect($article->image_path)->not->toBeNull();
+    expect($article->image_url)->toBeNull();
+    Storage::disk()->assertExists($article->image_path);
+
+    $resolvedUrl = $article->resolvedImageUrl();
+    expect($resolvedUrl)->toStartWith("/articles/{$article->id}/image?v=");
+
+    $this->actingAs($user)->get(route('catalog.articles.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('articles.0.image_url', $resolvedUrl)
+        );
+
+    // Publicly accessible for the e-commerce storefront, streamed through the app.
+    auth()->logout();
+
+    $response = $this->get($resolvedUrl);
+    $response->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+    expect((string) $response->headers->get('Content-Type'))->toStartWith('image/');
+    expect((string) $response->headers->get('Cache-Control'))->toContain('public');
+});
+
+test('article image endpoint returns 404 when article has no uploaded image or file is missing', function () {
+    Storage::fake();
+
+    $withoutImage = Article::factory()->create(['image_path' => null]);
+    $this->get(route('articles.image', $withoutImage))->assertNotFound();
+
+    $withMissingFile = Article::factory()->create(['image_path' => 'articles/missing.jpg']);
+    $this->get(route('articles.image', $withMissingFile))->assertNotFound();
+});
+
+test('user can replace an article image and previous file is deleted from disk', function () {
+    Storage::fake();
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->post(route('catalog.articles.store'), articlePayload([
+        'image' => fakeArticleImage('original.png'),
+    ]))->assertSessionHasNoErrors();
+
+    $article = Article::firstOrFail();
+    $originalPath = $article->image_path;
+    $originalUrl = $article->resolvedImageUrl();
+
+    expect($originalPath)->not->toBeNull();
+    Storage::disk()->assertExists($originalPath);
+
+    $this->actingAs($user)->post(route('catalog.articles.update', $article), articlePayload([
+        '_method' => 'put',
+        'internal_code' => $article->internal_code,
+        'image' => fakeArticleImage('replacement.png'),
+    ]))->assertSessionHasNoErrors();
+
+    $article->refresh();
+
+    expect($article->image_path)->not->toBe($originalPath);
+    Storage::disk()->assertMissing($originalPath);
+    Storage::disk()->assertExists($article->image_path);
+    expect($article->resolvedImageUrl())->not->toBe($originalUrl);
+});
+
+test('user can remove an article image on update', function () {
+    Storage::fake();
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->post(route('catalog.articles.store'), articlePayload([
+        'image' => fakeArticleImage('to-remove.png'),
+    ]))->assertSessionHasNoErrors();
+
+    $article = Article::firstOrFail();
+    $storedPath = $article->image_path;
+    Storage::disk()->assertExists($storedPath);
+
+    $this->actingAs($user)->post(route('catalog.articles.update', $article), articlePayload([
+        '_method' => 'put',
+        'internal_code' => $article->internal_code,
+        'remove_image' => true,
+    ]))->assertSessionHasNoErrors();
+
+    $article->refresh();
+
+    expect($article->image_path)->toBeNull();
+    expect($article->image_url)->toBeNull();
+    expect($article->resolvedImageUrl())->toBeNull();
+    Storage::disk()->assertMissing($storedPath);
+});
+
+test('article image upload rejects invalid mime types and files over 5mb', function () {
+    Storage::fake();
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->post(route('catalog.articles.store'), articlePayload([
+        'image' => UploadedFile::fake()->create('document.pdf', 100, 'application/pdf'),
+    ]))->assertSessionHasErrors(['image']);
+
+    $this->actingAs($user)->post(route('catalog.articles.store'), articlePayload([
+        'image' => fakeArticleImage('huge.png', 5_300_000),
+    ]))->assertSessionHasErrors(['image']);
+
+    expect(Article::count())->toBe(0);
+});
+
+test('seeded or legacy article image_url continues to resolve until replaced', function () {
+    Storage::fake();
+    $user = User::factory()->create();
+    $article = Article::factory()->create([
+        'image_url' => '/images/articles/ART-0001.webp',
+        'image_path' => null,
+    ]);
+
+    expect($article->resolvedImageUrl())->toBe('/images/articles/ART-0001.webp');
+
+    $this->actingAs($user)->post(route('catalog.articles.update', $article), articlePayload([
+        '_method' => 'put',
+        'internal_code' => $article->internal_code,
+        'image' => fakeArticleImage('custom.png'),
+    ]))->assertSessionHasNoErrors();
+
+    $article->refresh();
+
+    expect($article->image_path)->not->toBeNull();
+    expect($article->image_url)->toBeNull();
+    expect($article->resolvedImageUrl())->toStartWith("/articles/{$article->id}/image?v=");
 });

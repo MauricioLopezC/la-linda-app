@@ -53,7 +53,7 @@ class CartItemData extends Data
             article_description: $article->description,
             article_internal_code: $article->internal_code,
             article_barcode: $article->barcode,
-            article_image_url: $article->image_url,
+            article_image_url: $article->resolvedImageUrl(),
             brand_name: $article->brand?->name,
             category_name: $article->category->name,
             unit_of_measure_name: $article->unitOfMeasure->name,

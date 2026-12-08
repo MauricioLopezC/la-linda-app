@@ -1,6 +1,15 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Ban, Pencil, Plus, Search, Truck } from 'lucide-react';
-import { useState } from 'react';
+import {
+  Ban,
+  ImagePlus,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Truck,
+  Upload,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   destroy,
@@ -78,7 +87,8 @@ type ArticleFormData = {
   vat_rate_id: string;
   status: string;
   is_online_publishable: boolean;
-  image_url: string;
+  image: File | null;
+  remove_image: boolean;
 };
 
 const NO_BRAND = 'none';
@@ -95,7 +105,8 @@ const emptyForm: ArticleFormData = {
   vat_rate_id: '',
   status: 'active',
   is_online_publishable: false,
-  image_url: '',
+  image: null,
+  remove_image: false,
 };
 
 const statusBadgeVariant = (status: string) => {
@@ -122,6 +133,35 @@ export default function ArticlesIndex({
 
   const createForm = useForm<ArticleFormData>(emptyForm);
   const editForm = useForm<ArticleFormData>(emptyForm);
+  const createFileInputRef = useRef<HTMLInputElement | null>(null);
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const createPreviewUrl = useMemo(
+    () =>
+      createForm.data.image ? URL.createObjectURL(createForm.data.image) : null,
+    [createForm.data.image],
+  );
+  const editPreviewUrl = useMemo(
+    () =>
+      editForm.data.image ? URL.createObjectURL(editForm.data.image) : null,
+    [editForm.data.image],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (createPreviewUrl) {
+        URL.revokeObjectURL(createPreviewUrl);
+      }
+    };
+  }, [createPreviewUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (editPreviewUrl) {
+        URL.revokeObjectURL(editPreviewUrl);
+      }
+    };
+  }, [editPreviewUrl]);
 
   const rootCategories = categories.filter((category) => !category.parent_id);
   const subcategoriesOf = (rootId: string) =>
@@ -197,6 +237,11 @@ export default function ArticlesIndex({
   const openCreate = () => {
     createForm.setData(emptyForm);
     createForm.clearErrors();
+
+    if (createFileInputRef.current) {
+      createFileInputRef.current.value = '';
+    }
+
     setIsCreateOpen(true);
   };
 
@@ -220,9 +265,15 @@ export default function ArticlesIndex({
       vat_rate_id: article.vat_rate_id ? String(article.vat_rate_id) : '',
       status: article.status,
       is_online_publishable: article.is_online_publishable,
-      image_url: article.image_url ?? '',
+      image: null,
+      remove_image: false,
     });
     editForm.clearErrors();
+
+    if (editFileInputRef.current) {
+      editFileInputRef.current.value = '';
+    }
+
     setEditingArticle(article);
   };
 
@@ -235,12 +286,21 @@ export default function ArticlesIndex({
     event.preventDefault();
 
     createForm.transform((data) => ({
-      ...data,
+      description: data.description,
+      internal_code: data.internal_code,
+      barcode: data.barcode,
       category_id: resolveCategoryId(data),
+      subcategory_id: data.subcategory_id,
       brand_id: data.brand_id === NO_BRAND ? '' : data.brand_id,
+      unit_of_measure_id: data.unit_of_measure_id,
+      vat_rate_id: data.vat_rate_id,
+      status: data.status,
+      is_online_publishable: data.is_online_publishable,
+      ...(data.image ? { image: data.image } : {}),
     }));
 
     createForm.post(store.url(), {
+      forceFormData: true,
       preserveScroll: true,
       onSuccess: () => {
         setIsCreateOpen(false);
@@ -257,13 +317,20 @@ export default function ArticlesIndex({
       return;
     }
 
-    editForm.transform((data) => ({
-      ...data,
-      category_id: resolveCategoryId(data),
-      brand_id: data.brand_id === NO_BRAND ? '' : data.brand_id,
-    }));
+    editForm.transform((data) => {
+      const { image, ...rest } = data;
 
-    editForm.put(update.url({ article: editingArticle.id }), {
+      return {
+        ...rest,
+        _method: 'put',
+        category_id: resolveCategoryId(data),
+        brand_id: data.brand_id === NO_BRAND ? '' : data.brand_id,
+        ...(image ? { image } : {}),
+      };
+    });
+
+    editForm.post(update.url({ article: editingArticle.id }), {
+      forceFormData: true,
       preserveScroll: true,
       onSuccess: () => {
         setEditingArticle(null);
@@ -473,33 +540,99 @@ export default function ArticlesIndex({
       <InputError message={form.errors.is_online_publishable} />
 
       <div className="grid gap-2">
-        <Label htmlFor={`${prefix}-article-image-url`}>
-          URL de la imagen del producto
-        </Label>
-        <Input
-          id={`${prefix}-article-image-url`}
-          type="url"
-          placeholder="https://ejemplo.com/imagenes/producto.jpg"
-          value={form.data.image_url}
-          onChange={(e) => form.setData('image_url', e.target.value)}
-        />
-        <InputError message={form.errors.image_url} />
+        <Label htmlFor={`${prefix}-article-image`}>Imagen del producto</Label>
+        <input
+          ref={prefix === 'create' ? createFileInputRef : editFileInputRef}
+          id={`${prefix}-article-image`}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="sr-only"
+          onChange={(event) => {
+            const file = event.target.files?.[0] ?? null;
 
-        {form.data.image_url && (
-          <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/20 p-2.5">
-            <img
-              src={form.data.image_url}
-              alt="Vista previa"
-              className="size-12 rounded-md border border-border bg-background object-contain p-1"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
-            />
-            <span className="text-xs text-muted-foreground">
-              Vista previa de la imagen cargada
-            </span>
-          </div>
-        )}
+            form.setData((data) => ({
+              ...data,
+              image: file,
+              remove_image: false,
+            }));
+          }}
+        />
+        {(() => {
+          const previewUrl =
+            prefix === 'create'
+              ? createPreviewUrl
+              : (editPreviewUrl ??
+                (!form.data.remove_image
+                  ? (editingArticle?.image_url ?? null)
+                  : null));
+          const fileInputRef =
+            prefix === 'create' ? createFileInputRef : editFileInputRef;
+
+          if (previewUrl) {
+            return (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-2.5">
+                <div className="flex min-w-0 items-center gap-3">
+                  <img
+                    src={previewUrl}
+                    alt="Vista previa"
+                    className="size-14 shrink-0 rounded-md border border-border bg-background object-contain p-1"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">
+                      {form.data.image?.name ?? 'Imagen actual'}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      JPG, PNG o WebP (máx. 5 MB)
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <Upload className="mr-1.5 size-3.5" />
+                    Cambiar
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Quitar imagen"
+                    title="Quitar imagen"
+                    onClick={() => {
+                      if (fileInputRef.current) {
+                        fileInputRef.current.value = '';
+                      }
+
+                      form.setData((data) => ({
+                        ...data,
+                        image: null,
+                        remove_image: prefix === 'edit',
+                      }));
+                    }}
+                  >
+                    <Trash2 className="size-4 text-destructive" />
+                  </Button>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-5 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted/40 hover:text-foreground"
+            >
+              <ImagePlus className="size-4" />
+              <span>Seleccionar imagen (JPG, PNG o WebP, máx. 5 MB)</span>
+            </button>
+          );
+        })()}
+        <InputError message={form.errors.image} />
       </div>
     </div>
   );
@@ -602,7 +735,18 @@ export default function ArticlesIndex({
                     <TableCell className="font-medium">
                       {article.internal_code}
                     </TableCell>
-                    <TableCell>{article.description}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2.5">
+                        {article.image_url && (
+                          <img
+                            src={article.image_url}
+                            alt={article.description}
+                            className="size-8 shrink-0 rounded border border-border bg-background object-contain p-0.5"
+                          />
+                        )}
+                        <span>{article.description}</span>
+                      </div>
+                    </TableCell>
                     <TableCell>{categoryPath(article.category_id)}</TableCell>
                     <TableCell>{article.brand_name ?? '—'}</TableCell>
                     <TableCell>{article.unit_of_measure_name}</TableCell>
@@ -666,7 +810,7 @@ export default function ArticlesIndex({
         />
       </div>
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <form onSubmit={submitCreate}>
             <DialogHeader>
               <DialogTitle>Nuevo artículo</DialogTitle>
@@ -691,7 +835,7 @@ export default function ArticlesIndex({
         open={editingArticle !== null}
         onOpenChange={(open) => !open && setEditingArticle(null)}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <form onSubmit={submitEdit}>
             <DialogHeader>
               <DialogTitle>Editar artículo</DialogTitle>

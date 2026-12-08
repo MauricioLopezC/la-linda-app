@@ -35,7 +35,7 @@ class WebOrderItemData extends Data
             article_id: $item->article_id,
             article_description: $item->article->description,
             article_internal_code: $item->article->internal_code,
-            article_image_url: $item->article->image_url,
+            article_image_url: $item->article->resolvedImageUrl(),
             unit_of_measure_abbreviation: $item->article->unitOfMeasure->abbreviation,
             quantity: (string) $item->quantity,
             unit_price: $item->unit_price,

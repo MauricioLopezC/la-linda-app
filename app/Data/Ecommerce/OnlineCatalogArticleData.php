@@ -46,7 +46,7 @@ class OnlineCatalogArticleData extends Data
             description: $article->description,
             internal_code: $article->internal_code,
             barcode: $article->barcode,
-            image_url: $article->image_url,
+            image_url: $article->resolvedImageUrl(),
             brand_name: $article->brand?->name,
             unit_of_measure_name: $article->unitOfMeasure->name,
             unit_of_measure_abbreviation: $article->unitOfMeasure->abbreviation,

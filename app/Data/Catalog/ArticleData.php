@@ -48,7 +48,7 @@ class ArticleData extends Data
             status: $article->status->value,
             status_label: $article->status->label(),
             is_online_publishable: $article->is_online_publishable,
-            image_url: $article->image_url,
+            image_url: $article->resolvedImageUrl(),
             suppliers: $article->relationLoaded('articleSuppliers')
                 ? $article->articleSuppliers->map(function ($pivot) use ($article) {
                     $pivot->setRelation('article', $article);
