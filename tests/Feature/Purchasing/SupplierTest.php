@@ -42,7 +42,16 @@ test('user can view suppliers list and filter by search, condition and status', 
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('purchasing/suppliers/index')
-            ->has('suppliers', 3)
+            ->has('suppliers.data', 3)
+            ->where('suppliers.total', 3)
+            ->where('suppliers.current_page', 1)
+            ->where('suppliers.per_page', 10)
+            ->where('filters.search', '')
+            ->where('filters.tax_condition', 'all')
+            ->where('filters.status', 'all')
+            ->where('filters.sort', 'business_name')
+            ->where('filters.direction', 'asc')
+            ->where('filters.per_page', 10)
             ->has('taxConditions')
         );
 
@@ -51,8 +60,8 @@ test('user can view suppliers list and filter by search, condition and status', 
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('purchasing/suppliers/index')
-            ->has('suppliers', 1)
-            ->where('suppliers.0.business_name', 'Molinos Río de la Plata')
+            ->has('suppliers.data', 1)
+            ->where('suppliers.data.0.business_name', 'Molinos Río de la Plata')
         );
 
     // Search by CUIT
@@ -60,8 +69,8 @@ test('user can view suppliers list and filter by search, condition and status', 
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('purchasing/suppliers/index')
-            ->has('suppliers', 1)
-            ->where('suppliers.0.business_name', 'Arcor S.A.I.C.')
+            ->has('suppliers.data', 1)
+            ->where('suppliers.data.0.business_name', 'Arcor S.A.I.C.')
         );
 
     // Filter by tax condition
@@ -69,8 +78,8 @@ test('user can view suppliers list and filter by search, condition and status', 
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('purchasing/suppliers/index')
-            ->has('suppliers', 1)
-            ->where('suppliers.0.business_name', 'Distribuidora San Cayetano')
+            ->has('suppliers.data', 1)
+            ->where('suppliers.data.0.business_name', 'Distribuidora San Cayetano')
         );
 
     // Filter by active status
@@ -78,8 +87,64 @@ test('user can view suppliers list and filter by search, condition and status', 
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('purchasing/suppliers/index')
-            ->has('suppliers', 1)
-            ->where('suppliers.0.business_name', 'Distribuidora San Cayetano')
+            ->has('suppliers.data', 1)
+            ->where('suppliers.data.0.business_name', 'Distribuidora San Cayetano')
+        );
+});
+
+test('supplier listing paginates, sorts by whitelisted columns and ignores invalid parameters', function () {
+    $user = User::factory()->create();
+
+    Supplier::factory()->count(15)->create();
+
+    $this->actingAs($user)->get(route('purchasing.suppliers.index', ['page' => 2, 'per_page' => 10]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('suppliers.data', 5)
+            ->where('suppliers.total', 15)
+            ->where('suppliers.current_page', 2)
+            ->where('suppliers.last_page', 2)
+            ->where('suppliers.per_page', 10)
+        );
+
+    $this->actingAs($user)->get(route('purchasing.suppliers.index', ['per_page' => 25]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('suppliers.data', 15)
+            ->where('suppliers.per_page', 25)
+            ->where('filters.per_page', 25)
+        );
+
+    $this->actingAs($user)->get(route('purchasing.suppliers.index', [
+        'sort' => 'business_name',
+        'direction' => 'desc',
+        'per_page' => 25,
+    ]))
+        ->assertOk()
+        ->assertInertia(function (Assert $page): void {
+            $page->where('filters.sort', 'business_name')
+                ->where('filters.direction', 'desc');
+            $names = collect($page->toArray()['props']['suppliers']['data'])
+                ->pluck('business_name')
+                ->all();
+            $expected = Supplier::query()
+                ->orderByDesc('business_name')
+                ->orderBy('id')
+                ->pluck('business_name')
+                ->all();
+            expect($names)->toBe($expected);
+        });
+
+    $this->actingAs($user)->get(route('purchasing.suppliers.index', [
+        'sort' => 'non_existent_column',
+        'direction' => 'invalid',
+        'per_page' => 999,
+    ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'business_name')
+            ->where('filters.direction', 'asc')
+            ->where('filters.per_page', 10)
         );
 });
 

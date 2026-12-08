@@ -26,16 +26,40 @@ use Inertia\Response;
 
 class CustomerController extends Controller
 {
+    /** @var list<string> */
+    private const ALLOWED_SORTS = [
+        'name',
+        'id_number',
+        'tax_condition',
+        'is_active',
+    ];
+
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 25, 50, 100];
+
     public function index(Request $request): Response
     {
+        $search = trim((string) $request->query('search', ''));
+        $taxCondition = (string) $request->query('tax_condition', 'all');
+        $personType = (string) $request->query('person_type', 'all');
+        $status = (string) $request->query('status', 'all');
+        $requestedSort = (string) $request->query('sort', 'name');
+        $sort = in_array($requestedSort, self::ALLOWED_SORTS, true)
+            ? $requestedSort
+            : 'name';
+        $direction = $request->query('direction') === 'desc' ? 'desc' : 'asc';
+        $requestedPerPage = (int) $request->query('per_page', 10);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 10;
+
         $customers = Customer::query()
             ->with('priceList')
-            ->when($request->filled('search'), function (Builder $query) use ($request) {
-                $search = trim((string) $request->input('search'));
+            ->when($search !== '', function (Builder $query) use ($search): void {
                 $cleanSearch = ValidCuit::sanitize($search);
                 $lowerSearch = mb_strtolower($search);
 
-                $query->where(function (Builder $q) use ($lowerSearch, $cleanSearch) {
+                $query->where(function (Builder $q) use ($lowerSearch, $cleanSearch): void {
                     $q->whereRaw('LOWER(name) LIKE ?', ["%{$lowerSearch}%"])
                         ->orWhereRaw('LOWER(email) LIKE ?', ["%{$lowerSearch}%"]);
 
@@ -44,22 +68,24 @@ class CustomerController extends Controller
                     }
                 });
             })
-            ->when($request->filled('tax_condition') && $request->input('tax_condition') !== 'all', function (Builder $query) use ($request) {
-                $query->where('tax_condition', $request->input('tax_condition'));
+            ->when($taxCondition !== '' && $taxCondition !== 'all', function (Builder $query) use ($taxCondition): void {
+                $query->where('tax_condition', $taxCondition);
             })
-            ->when($request->filled('person_type') && $request->input('person_type') !== 'all', function (Builder $query) use ($request) {
-                $query->where('person_type', $request->input('person_type'));
+            ->when($personType !== '' && $personType !== 'all', function (Builder $query) use ($personType): void {
+                $query->where('person_type', $personType);
             })
-            ->when($request->filled('status') && $request->input('status') !== 'all', function (Builder $query) use ($request) {
-                match ($request->input('status')) {
+            ->when($status !== '' && $status !== 'all', function (Builder $query) use ($status): void {
+                match ($status) {
                     'active' => $query->where('is_active', true),
                     'inactive' => $query->where('is_active', false),
                     default => $query,
                 };
             })
-            ->orderByDesc('is_default')
-            ->orderBy('name')
-            ->get();
+            ->orderByDesc('customers.is_default')
+            ->orderBy("customers.{$sort}", $direction)
+            ->orderBy('customers.id')
+            ->paginate($perPage)
+            ->withQueryString();
 
         /** Listas particulares activas y vigentes disponibles para asignar a clientes (HU-022). */
         $availablePriceLists = PriceList::query()
@@ -76,10 +102,13 @@ class CustomerController extends Controller
             'idTypes' => CustomerIdType::toOptions(),
             'availablePriceLists' => PriceListData::collect($availablePriceLists),
             'filters' => [
-                'search' => (string) $request->input('search', ''),
-                'tax_condition' => (string) $request->input('tax_condition', 'all'),
-                'person_type' => (string) $request->input('person_type', 'all'),
-                'status' => (string) $request->input('status', 'all'),
+                'search' => $search,
+                'tax_condition' => $taxCondition !== '' ? $taxCondition : 'all',
+                'person_type' => $personType !== '' ? $personType : 'all',
+                'status' => $status !== '' ? $status : 'all',
+                'sort' => $sort,
+                'direction' => $direction,
+                'per_page' => $perPage,
             ],
         ]);
     }

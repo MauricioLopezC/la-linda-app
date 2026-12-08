@@ -51,6 +51,8 @@ export type DataTableProps<TData extends RowData> = {
   data: TData[];
   /** Optional custom row key resolver (defaults to TanStack row.id). */
   getRowId?: (row: TData, index: number) => string;
+  /** Optional custom className resolver per row. */
+  getRowClassName?: (row: TData) => string | undefined;
   /** Left-side toolbar slot (search input, filters, etc.). */
   toolbar?: ReactNode;
   /** Right-side toolbar actions (e.g. primary CTA button), rendered next to the View menu. */
@@ -88,6 +90,7 @@ export function DataTable<TData extends RowData>({
   columns,
   data,
   getRowId,
+  getRowClassName,
   toolbar,
   toolbarActions,
   emptyMessage = 'No se encontraron registros.',
@@ -420,7 +423,10 @@ export function DataTable<TData extends RowData>({
               rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  className="group/row border-t border-border bg-card transition-colors hover:bg-muted/50"
+                  className={cn(
+                    'group/row border-t border-border bg-card transition-colors hover:bg-muted/50',
+                    getRowClassName?.(row.original),
+                  )}
                 >
                   {row.getVisibleCells().map((cell) => {
                     const meta = getColumnMeta(cell.column.columnDef.meta);

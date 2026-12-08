@@ -1,16 +1,19 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Pencil, Plus, Power, Search } from 'lucide-react';
-import { useState } from 'react';
+import { Plus, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   store,
   toggleStatus,
   update,
 } from '@/actions/App/Http/Controllers/Catalog/BrandController';
+import { DataTable } from '@/components/data-table';
+import type {
+  ServerPaginatedData,
+  ServerSortState,
+} from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -22,41 +25,104 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import { index } from '@/routes/catalog/brands';
 import type { BreadcrumbItem } from '@/types';
+import { createBrandColumns } from './columns';
 
 type Brand = App.Data.Catalog.BrandData;
-type Props = { brands: Brand[] };
+
+type BrandFilters = {
+  search: string;
+  sort: string;
+  direction: 'asc' | 'desc';
+  per_page: number;
+};
+
+type Props = {
+  brands: ServerPaginatedData<Brand>;
+  filters: BrandFilters;
+};
+
 type BrandFormData = { name: string; is_active: boolean };
 
-export default function BrandsIndex({ brands = [] }: Props) {
-  const [searchTerm, setSearchTerm] = useState('');
+export default function BrandsIndex({ brands, filters }: Props) {
+  const [searchTerm, setSearchTerm] = useState(filters.search ?? '');
+  const [isTableLoading, setIsTableLoading] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingBrand, setEditingBrand] = useState<Brand | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const createForm = useForm<BrandFormData>({ name: '', is_active: true });
   const editForm = useForm<BrandFormData>({ name: '', is_active: true });
 
-  const filteredBrands = brands.filter((brand) =>
-    brand.name.toLowerCase().includes(searchTerm.trim().toLowerCase()),
+  const navigateTable = useCallback(
+    (overrides: {
+      search?: string;
+      sort?: string;
+      direction?: 'asc' | 'desc';
+      page?: number;
+      per_page?: number;
+    }) => {
+      const nextSearch = overrides.search ?? searchTerm;
+      const nextSort = overrides.sort ?? filters.sort;
+      const nextDirection = overrides.direction ?? filters.direction;
+      const nextPerPage = overrides.per_page ?? filters.per_page;
+      const nextPage = overrides.page;
+
+      const query: Record<string, string | number | undefined> = {
+        search: nextSearch.trim() || undefined,
+        sort: nextSort !== 'name' ? nextSort : undefined,
+        direction: nextDirection !== 'asc' ? nextDirection : undefined,
+        per_page: nextPerPage !== 10 ? nextPerPage : undefined,
+        page: nextPage && nextPage > 1 ? nextPage : undefined,
+      };
+
+      router.get(
+        index.url({ query }),
+        {},
+        {
+          preserveState: true,
+          preserveScroll: true,
+          replace: true,
+          only: ['brands', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
+        },
+      );
+    },
+    [searchTerm, filters.sort, filters.direction, filters.per_page],
   );
 
-  const totalPages = Math.max(1, Math.ceil(filteredBrands.length / PAGE_SIZE));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedBrands = filteredBrands.slice(
-    (safeCurrentPage - 1) * PAGE_SIZE,
-    safeCurrentPage * PAGE_SIZE,
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value);
+
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+
+    searchTimeoutRef.current = setTimeout(() => {
+      navigateTable({ search: value, page: 1 });
+    }, 300);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handleServerSortChange = useCallback(
+    (next: ServerSortState) => {
+      navigateTable({
+        sort: next.column,
+        direction: next.direction,
+        page: 1,
+      });
+    },
+    [navigateTable],
   );
 
   const openCreate = () => {
@@ -65,11 +131,14 @@ export default function BrandsIndex({ brands = [] }: Props) {
     setIsCreateOpen(true);
   };
 
-  const openEdit = (brand: Brand) => {
-    editForm.setData({ name: brand.name, is_active: brand.is_active });
-    editForm.clearErrors();
-    setEditingBrand(brand);
-  };
+  const openEdit = useCallback(
+    (brand: Brand) => {
+      editForm.setData({ name: brand.name, is_active: brand.is_active });
+      editForm.clearErrors();
+      setEditingBrand(brand);
+    },
+    [editForm],
+  );
 
   const submitCreate = (event: React.FormEvent) => {
     event.preventDefault();
@@ -100,7 +169,7 @@ export default function BrandsIndex({ brands = [] }: Props) {
     });
   };
 
-  const toggle = (brand: Brand) => {
+  const toggle = useCallback((brand: Brand) => {
     router.patch(
       toggleStatus.url({ brand: brand.id }),
       {},
@@ -111,7 +180,16 @@ export default function BrandsIndex({ brands = [] }: Props) {
           toast.error(errors.brand ?? 'No se pudo actualizar la marca'),
       },
     );
-  };
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createBrandColumns({
+        onEdit: openEdit,
+        onToggleStatus: toggle,
+      }),
+    [openEdit, toggle],
+  );
 
   const formFields = (form: typeof createForm, prefix: 'create' | 'edit') => (
     <div className="grid gap-4 py-4">
@@ -147,85 +225,54 @@ export default function BrandsIndex({ brands = [] }: Props) {
           title="Marcas"
           description="Administrá las marcas disponibles para los artículos."
         />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar marca..."
-              value={searchTerm}
-              onChange={(event) => {
-                setSearchTerm(event.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-9"
-            />
-          </div>
-          <Button onClick={openCreate}>
-            <Plus className="mr-1.5 size-4" />
-            Nueva marca
-          </Button>
-        </div>
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nombre</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredBrands.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={3}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron marcas registradas.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedBrands.map((brand) => (
-                  <TableRow key={brand.id}>
-                    <TableCell className="font-medium">{brand.name}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={brand.is_active ? 'default' : 'secondary'}
-                      >
-                        {brand.is_active ? 'Activa' : 'Inactiva'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEdit(brand)}
-                        aria-label={`Editar ${brand.name}`}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => toggle(brand)}
-                        aria-label={`Cambiar estado de ${brand.name}`}
-                      >
-                        <Power className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        <TablePagination
-          currentPage={safeCurrentPage}
-          totalPages={totalPages}
-          totalItems={filteredBrands.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setCurrentPage}
+        <DataTable
+          tableId="catalog.brands"
+          columns={columns}
+          data={brands.data}
+          getRowId={(brand) => String(brand.id)}
           entityName="marcas"
+          emptyMessage="No se encontraron marcas registradas."
+          isLoading={isTableLoading}
+          serverSorting={{
+            state: {
+              column: filters.sort,
+              direction: filters.direction,
+            },
+            onChange: handleServerSortChange,
+          }}
+          serverPagination={{
+            meta: brands,
+            onPageChange: (page) => navigateTable({ page }),
+            onPageSizeChange: (perPage) =>
+              navigateTable({ per_page: perPage, page: 1 }),
+          }}
+          toolbar={
+            <div className="relative w-full max-w-sm">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Buscar marca..."
+                value={searchTerm}
+                onChange={(event) => handleSearchChange(event.target.value)}
+                className="pr-8 pl-9"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => handleSearchChange('')}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          }
+          toolbarActions={
+            <Button onClick={openCreate}>
+              <Plus className="mr-1.5 size-4" />
+              Nueva marca
+            </Button>
+          }
         />
       </div>
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

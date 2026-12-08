@@ -402,8 +402,8 @@ test('index pages include supplier/article association data', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('purchasing/suppliers/index')
-            ->has('suppliers.0.articles', 1)
-            ->where('suppliers.0.articles.0.supplier_article_code', 'IDX-CODE')
+            ->has('suppliers.data.0.articles', 1)
+            ->where('suppliers.data.0.articles.0.supplier_article_code', 'IDX-CODE')
             ->has('availableArticles')
         );
 });
