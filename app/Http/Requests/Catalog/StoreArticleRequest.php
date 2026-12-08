@@ -41,7 +41,7 @@ class StoreArticleRequest extends FormRequest
             ],
             'status' => ['nullable', 'string', Rule::enum(ArticleStatus::class)],
             'is_online_publishable' => ['nullable', 'boolean'],
-            'image_url' => ['nullable', 'string', 'max:500'],
+            'image_url' => ['nullable', 'url:http,https', 'max:500'],
         ];
     }
 
