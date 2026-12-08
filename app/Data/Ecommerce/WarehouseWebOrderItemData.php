@@ -36,7 +36,7 @@ class WarehouseWebOrderItemData extends Data
             article_internal_code: $item->article->internal_code,
             article_barcode: $item->article->barcode,
             article_description: $item->article->description,
-            article_image_url: $item->article->image_url,
+            article_image_url: $item->article->resolvedImageUrl(),
             unit_of_measure_abbreviation: $item->article->unitOfMeasure->abbreviation,
             quantity: (string) $item->quantity,
             unit_price: (string) $item->unit_price,

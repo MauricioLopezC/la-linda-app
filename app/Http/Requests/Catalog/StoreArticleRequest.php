@@ -41,6 +41,7 @@ class StoreArticleRequest extends FormRequest
             ],
             'status' => ['nullable', 'string', Rule::enum(ArticleStatus::class)],
             'is_online_publishable' => ['nullable', 'boolean'],
+            'image' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'image_url' => ['nullable', 'string', 'max:500'],
         ];
     }
@@ -58,6 +59,7 @@ class StoreArticleRequest extends FormRequest
             'vat_rate_id' => 'alícuota de IVA',
             'status' => 'estado',
             'is_online_publishable' => 'publicable en canal online',
+            'image' => 'imagen',
             'image_url' => 'URL de imagen',
         ];
     }

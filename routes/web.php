@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Catalog\ArticleController;
+use App\Http\Controllers\Catalog\ArticleImageController;
 use App\Http\Controllers\Catalog\ArticleSupplierController;
 use App\Http\Controllers\Catalog\BrandController;
 use App\Http\Controllers\Catalog\CategoryController;
@@ -40,6 +41,7 @@ use App\Http\Middleware\Ecommerce\ReconcileExpiredReservations;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
+Route::get('articles/{article}/image', ArticleImageController::class)->name('articles.image');
 
 Route::middleware(['internal.staff', 'verified'])->group(function () {
     Route::get('panel', RoleHomeController::class)->name('panel');

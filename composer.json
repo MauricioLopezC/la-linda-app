@@ -19,6 +19,7 @@
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
+        "league/flysystem-aws-s3-v3": "^3.35",
         "openspout/openspout": "^5.11",
         "spatie/laravel-data": "^4.23",
         "spatie/laravel-typescript-transformer": "^3.3"
