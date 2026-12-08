@@ -15,6 +15,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 dataset('module screens', fn (): array => [
     'dashboard' => ['dashboard', Permission::ViewDashboard],
     'artículos' => ['catalog.articles.index', Permission::ManageCatalog],
+    'nuevo artículo' => ['catalog.articles.create', Permission::ManageCatalog],
     'categorías' => ['catalog.categories.index', Permission::ManageCatalog],
     'marcas' => ['catalog.brands.index', Permission::ManageCatalog],
     'unidades de medida' => ['catalog.units-of-measure.index', Permission::ManageCatalog],
