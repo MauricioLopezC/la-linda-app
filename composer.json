@@ -49,11 +49,14 @@
         }
     },
     "scripts": {
+        "db:up": [
+            "@php -r \"require 'vendor/autoload.php'; define('G', trim((string) shell_exec('git rev-parse --git-common-dir 2>' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null')))); define('P', G !== '' && realpath(G) ? dirname(realpath(G)) : ''); define('R', P !== '' && is_file(P . DIRECTORY_SEPARATOR . 'compose.yaml') ? P : (getcwd() ?: '.')); define('PROC', (new Symfony\\Component\\Process\\Process(['docker', 'compose', '-f', R . DIRECTORY_SEPARATOR . 'compose.yaml', '--project-directory', R, 'up', '-d', '--wait'], R, null, null, null))->setTty(Symfony\\Component\\Process\\Process::isTtySupported())); define('CODE', PROC->run()); if (! PROC->isTty()) { echo PROC->getOutput(); fwrite(STDERR, PROC->getErrorOutput()); } exit(CODE);\""
+        ],
         "setup": [
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan key:generate",
-            "docker compose up -d --wait",
+            "@db:up",
             "@php artisan migrate --force",
             "@php artisan typescript:transform",
             "pnpm install",
@@ -61,7 +64,7 @@
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "docker compose up -d --wait",
+            "@db:up",
             "@php artisan migrate --force",
             "@php artisan dev"
         ],
