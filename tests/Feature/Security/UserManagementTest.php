@@ -9,6 +9,8 @@ use App\Models\Customers\Customer;
 use App\Models\Organization\Branch;
 use App\Models\Sales\CashSession;
 use App\Models\User;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -245,21 +247,26 @@ test('can deactivate and reactivate a cashier without open sessions', function (
 });
 
 test('inactive user cannot login', function () {
-    $inactiveUser = User::factory()->create([
+    Event::fake([Login::class]);
+
+    User::factory()->create([
         'email' => 'inactivo@lalinda.com',
         'password' => Hash::make('password123'),
         'role' => UserRole::Cajero,
         'is_active' => false,
     ]);
 
-    $response = $this->post('/login', [
+    $response = $this->from(route('login'))->post('/login', [
         'email' => 'inactivo@lalinda.com',
         'password' => 'password123',
     ]);
 
     $response->assertRedirect(route('login'));
-    $response->assertSessionHasErrors('email');
+    $response->assertSessionHasErrors([
+        'email' => __('auth.failed'),
+    ]);
     $this->assertGuest();
+    Event::assertNotDispatched(Login::class);
 });
 
 test('middleware kicks out user if account becomes inactive during active session', function () {
