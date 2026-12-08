@@ -6,11 +6,15 @@ use App\Enums\Security\Permission;
 use App\Enums\Security\UserRole;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Symfony\Component\HttpFoundation\Response;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -29,6 +33,39 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureGates();
+        $this->configureRateLimiting();
+    }
+
+    /**
+     * Configure domain rate limiters for ecommerce checkout and payment endpoints (SEC-04).
+     */
+    protected function configureRateLimiting(): void
+    {
+        RateLimiter::for('checkout', fn (Request $request): Limit => Limit::perMinute(5)
+            ->by((string) ($request->user()?->id ?: $request->ip()))
+            ->response(fn (Request $request, array $headers): Response => $this->ecommerceThrottleResponse($request, $headers)));
+
+        RateLimiter::for('order-payment', fn (Request $request): Limit => Limit::perMinute(10)
+            ->by((string) ($request->user()?->id ?: $request->ip()))
+            ->response(fn (Request $request, array $headers): Response => $this->ecommerceThrottleResponse($request, $headers)));
+    }
+
+    /**
+     * @param  array<string, mixed>  $headers
+     */
+    private function ecommerceThrottleResponse(Request $request, array $headers): Response
+    {
+        $message = 'Demasiados intentos. Por favor esperá un minuto antes de reintentar.';
+
+        if ($request->header('X-Inertia')) {
+            return redirect()->back()->with('error', $message)->withHeaders($headers);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $message], Response::HTTP_TOO_MANY_REQUESTS, $headers);
+        }
+
+        return response($message, Response::HTTP_TOO_MANY_REQUESTS, $headers);
     }
 
     /**
