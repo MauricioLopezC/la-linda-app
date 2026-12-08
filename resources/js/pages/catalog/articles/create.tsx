@@ -2,19 +2,13 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import {
   AlertCircle,
   ArrowLeft,
-  CheckCircle2,
-  CircleDashed,
-  ImagePlus,
   Info,
-  Lock,
   Package,
   Plus,
-  Store,
   Tag,
   Trash2,
-  Upload,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import { toast } from 'sonner';
 import { store } from '@/actions/App/Http/Controllers/Catalog/ArticleController';
 import Heading from '@/components/heading';
@@ -29,7 +23,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -39,7 +32,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Separator } from '@/components/ui/separator';
 import { useCan } from '@/hooks/use-can';
 import { panel } from '@/routes';
 import {
@@ -47,6 +39,11 @@ import {
   index as articlesIndex,
 } from '@/routes/catalog/articles';
 import type { BreadcrumbItem } from '@/types';
+import ArticleGeneralFields, {
+  NO_BRAND,
+  NO_SUBCATEGORY,
+} from './components/article-general-fields';
+import OnlineReadinessCard from './components/online-readiness-card';
 
 type Category = App.Data.Catalog.CategoryData;
 type Brand = App.Data.Catalog.BrandData;
@@ -93,9 +90,6 @@ type Props = {
   hasActiveOnlineWarehouse: boolean;
 };
 
-const NO_BRAND = 'none';
-const NO_SUBCATEGORY = 'none';
-
 export default function CreateArticle({
   categories = [],
   brands = [],
@@ -109,8 +103,6 @@ export default function CreateArticle({
   const can = useCan();
   const canManagePricing = can('manage-pricing');
   const canManageStock = can('manage-stock');
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const form = useForm<CreateArticleFormData>({
     description: '',
@@ -128,27 +120,6 @@ export default function CreateArticle({
     initial_stocks: [{ warehouse_id: '', quantity: '' }],
     initial_stock_notes: '',
   });
-
-  const previewUrl = useMemo(
-    () => (form.data.image ? URL.createObjectURL(form.data.image) : null),
-    [form.data.image],
-  );
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
-    };
-  }, [previewUrl]);
-
-  const rootCategories = useMemo(
-    () => categories.filter((category) => !category.parent_id),
-    [categories],
-  );
-
-  const subcategoriesOf = (rootId: string) =>
-    categories.filter((category) => String(category.parent_id) === rootId);
 
   const resolvedCategoryId =
     form.data.subcategory_id && form.data.subcategory_id !== NO_SUBCATEGORY
@@ -190,8 +161,6 @@ export default function CreateArticle({
   );
 
   const isArticleActive = form.data.status === 'active';
-  const hasActiveCategory =
-    selectedCategory === null ? true : selectedCategory.is_active;
 
   const hasValidOnlinePrice = useMemo(() => {
     if (!canManagePricing || !isArticleActive) {
@@ -233,14 +202,6 @@ export default function CreateArticle({
       );
     });
   }, [canManageStock, form.data.initial_stocks, onlineWarehouseIds]);
-
-  const willBeVisibleOnline =
-    form.data.is_online_publishable &&
-    isArticleActive &&
-    hasActiveCategory &&
-    hasValidOnlinePrice;
-
-  const willBePurchasableOnline = willBeVisibleOnline && hasValidOnlineStock;
 
   const updatePriceRow = (
     index: number,
@@ -371,315 +332,20 @@ export default function CreateArticle({
           className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3"
         >
           <div className="space-y-6 lg:col-span-2">
-            {/* Sección 1: Datos básicos e imagen */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Datos del artículo</CardTitle>
-                <CardDescription>
-                  Información principal del catálogo compartido por sucursales y
-                  tienda online.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="article-description">Descripción *</Label>
-                  <Input
-                    id="article-description"
-                    value={form.data.description}
-                    onChange={(event) =>
-                      form.setData('description', event.target.value)
-                    }
-                    placeholder="Ej. Duraznos en Almíbar en Mitades Arcor Lata 820 g"
-                    required
-                  />
-                  <InputError message={form.errors.description} />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-internal-code">
-                      Código interno *
-                    </Label>
-                    <Input
-                      id="article-internal-code"
-                      value={form.data.internal_code}
-                      onChange={(event) =>
-                        form.setData('internal_code', event.target.value)
-                      }
-                      required
-                    />
-                    <InputError message={form.errors.internal_code} />
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-barcode">Código de barras</Label>
-                    <Input
-                      id="article-barcode"
-                      value={form.data.barcode}
-                      onChange={(event) =>
-                        form.setData('barcode', event.target.value)
-                      }
-                    />
-                    <InputError message={form.errors.barcode} />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-category">Categoría *</Label>
-                    <Select
-                      value={form.data.category_id}
-                      onValueChange={(val) =>
-                        form.setData((data) => ({
-                          ...data,
-                          category_id: val,
-                          subcategory_id: '',
-                        }))
-                      }
-                    >
-                      <SelectTrigger id="article-category">
-                        <SelectValue placeholder="Seleccioná una categoría" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {rootCategories.map((category) => (
-                          <SelectItem
-                            key={category.id}
-                            value={String(category.id)}
-                          >
-                            {category.name}
-                            {!category.is_active ? ' (Inactiva)' : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <InputError message={form.errors.category_id} />
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-subcategory">Subcategoría</Label>
-                    <Select
-                      value={form.data.subcategory_id || NO_SUBCATEGORY}
-                      onValueChange={(val) =>
-                        form.setData(
-                          'subcategory_id',
-                          val === NO_SUBCATEGORY ? '' : val,
-                        )
-                      }
-                      disabled={
-                        subcategoriesOf(form.data.category_id).length === 0
-                      }
-                    >
-                      <SelectTrigger id="article-subcategory">
-                        <SelectValue placeholder="Sin subcategoría" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NO_SUBCATEGORY}>
-                          Sin subcategoría
-                        </SelectItem>
-                        {subcategoriesOf(form.data.category_id).map(
-                          (subcategory) => (
-                            <SelectItem
-                              key={subcategory.id}
-                              value={String(subcategory.id)}
-                            >
-                              {subcategory.name}
-                              {!subcategory.is_active ? ' (Inactiva)' : ''}
-                            </SelectItem>
-                          ),
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-brand">Marca</Label>
-                    <Select
-                      value={form.data.brand_id}
-                      onValueChange={(val) => form.setData('brand_id', val)}
-                    >
-                      <SelectTrigger id="article-brand">
-                        <SelectValue placeholder="Seleccioná una marca" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NO_BRAND}>Sin marca</SelectItem>
-                        {brands.map((brand) => (
-                          <SelectItem key={brand.id} value={String(brand.id)}>
-                            {brand.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <InputError message={form.errors.brand_id} />
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-unit">Unidad de medida *</Label>
-                    <Select
-                      value={form.data.unit_of_measure_id}
-                      onValueChange={(val) =>
-                        form.setData('unit_of_measure_id', val)
-                      }
-                    >
-                      <SelectTrigger id="article-unit">
-                        <SelectValue placeholder="Seleccioná una unidad" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {unitsOfMeasure.map((unit) => (
-                          <SelectItem key={unit.id} value={String(unit.id)}>
-                            {unit.name} ({unit.abbreviation})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <InputError message={form.errors.unit_of_measure_id} />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-vat">
-                      Alícuota de IVA {isArticleActive ? '*' : ''}
-                    </Label>
-                    <Select
-                      value={form.data.vat_rate_id}
-                      onValueChange={(val) => form.setData('vat_rate_id', val)}
-                    >
-                      <SelectTrigger id="article-vat">
-                        <SelectValue placeholder="Seleccioná una alícuota" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {vatRates.map((vr) => (
-                          <SelectItem key={vr.id} value={String(vr.id)}>
-                            {vr.description} ({vr.percentage}%)
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <InputError message={form.errors.vat_rate_id} />
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="article-status">Estado *</Label>
-                    <Select
-                      value={form.data.status}
-                      onValueChange={(val) => form.setData('status', val)}
-                    >
-                      <SelectTrigger id="article-status">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="active">Activo</SelectItem>
-                        <SelectItem value="inactive">Inactivo</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <InputError message={form.errors.status} />
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-border bg-muted/20 p-3.5">
-                  <div className="flex items-start gap-2.5">
-                    <Checkbox
-                      id="article-online"
-                      checked={form.data.is_online_publishable}
-                      onCheckedChange={(checked) =>
-                        form.setData('is_online_publishable', checked === true)
-                      }
-                      className="mt-0.5"
-                    />
-                    <div className="grid gap-1">
-                      <Label
-                        htmlFor="article-online"
-                        className="cursor-pointer font-medium"
-                      >
-                        Publicable en el canal online
-                      </Label>
-                      <p className="text-xs text-muted-foreground">
-                        Para aparecer en la tienda online el artículo debe estar
-                        activo, pertenecer a una categoría activa y tener precio
-                        en una lista vigente (Online o General). Para poder
-                        comprarse necesita stock en el depósito online.
-                      </p>
-                    </div>
-                  </div>
-                  <InputError message={form.errors.is_online_publishable} />
-                </div>
-
-                <div className="grid gap-2">
-                  <Label htmlFor="article-image">Imagen del producto</Label>
-                  <input
-                    ref={fileInputRef}
-                    id="article-image"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="sr-only"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0] ?? null;
-                      form.setData('image', file);
-                    }}
-                  />
-                  {previewUrl ? (
-                    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 p-2.5">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <img
-                          src={previewUrl}
-                          alt="Vista previa"
-                          className="size-14 shrink-0 rounded-md border border-border bg-background object-contain p-1"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">
-                            {form.data.image?.name ?? 'Imagen seleccionada'}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            JPG, PNG o WebP (máx. 5 MB)
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                          <Upload className="mr-1.5 size-3.5" />
-                          Cambiar
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Quitar imagen"
-                          title="Quitar imagen"
-                          onClick={() => {
-                            if (fileInputRef.current) {
-                              fileInputRef.current.value = '';
-                            }
-
-                            form.setData('image', null);
-                          }}
-                        >
-                          <Trash2 className="size-4 text-destructive" />
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-5 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted/40 hover:text-foreground"
-                    >
-                      <ImagePlus className="size-4" />
-                      <span>
-                        Seleccionar imagen (JPG, PNG o WebP, máx. 5 MB)
-                      </span>
-                    </button>
-                  )}
-                  <InputError message={form.errors.image} />
-                </div>
-              </CardContent>
-            </Card>
+            <ArticleGeneralFields
+              data={form.data}
+              errors={form.errors}
+              onPatch={(patch) =>
+                form.setData((prev) => ({
+                  ...prev,
+                  ...patch,
+                }))
+              }
+              categories={categories}
+              brands={brands}
+              unitsOfMeasure={unitsOfMeasure}
+              vatRates={vatRates}
+            />
 
             {/* Sección 2: Precio inicial (solo si tiene manage-pricing) */}
             {canManagePricing && (
@@ -1096,86 +762,20 @@ export default function CreateArticle({
 
           {/* Columna lateral: resumen de visibilidad online + acciones */}
           <div className="space-y-4 lg:sticky lg:top-6">
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <Store className="size-4 text-muted-foreground" />
-                  <CardTitle className="text-base">
-                    Visibilidad en Tienda Online
-                  </CardTitle>
-                </div>
-                <CardDescription>
-                  Estado estimado al guardar este artículo.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {!form.data.is_online_publishable ? (
-                  <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
-                    El artículo se guardará como{' '}
-                    <strong className="text-foreground">no publicable</strong> y
-                    solo estará disponible para operación interna.
-                  </div>
-                ) : willBePurchasableOnline ? (
-                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400">
-                    <strong>Listo para la tienda online:</strong> aparecerá en{' '}
-                    <code>/tienda</code> con precio vigente y stock disponible.
-                  </div>
-                ) : willBeVisibleOnline ? (
-                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
-                    <strong>Visible pero sin stock:</strong> aparecerá en{' '}
-                    <code>/tienda</code> marcado como agotado hasta cargar stock
-                    en el depósito online.
-                  </div>
-                ) : (
-                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
-                    <strong>Aún no aparecerá en la tienda:</strong> completá los
-                    requisitos pendientes abajo o hacelo luego desde el listado.
-                  </div>
-                )}
-
-                <Separator />
-
-                <ul className="space-y-2.5 text-sm">
-                  <ReadinessItem
-                    ok={form.data.is_online_publishable}
-                    label="Marcado como publicable online"
-                  />
-                  <ReadinessItem ok={isArticleActive} label="Estado activo" />
-                  <ReadinessItem
-                    ok={hasActiveCategory}
-                    label={
-                      selectedCategory
-                        ? hasActiveCategory
-                          ? 'Categoría activa'
-                          : 'La categoría seleccionada está inactiva'
-                        : 'Categoría activa (al seleccionar)'
-                    }
-                  />
-                  <ReadinessItem
-                    ok={hasValidOnlinePrice}
-                    locked={!canManagePricing}
-                    label={
-                      !canManagePricing
-                        ? 'Precio vigente Online/General (requiere permiso de precios)'
-                        : onlineApplicablePriceListIds.length === 0
-                          ? 'No hay lista vigente Online o General'
-                          : 'Precio en lista vigente (Online o General)'
-                    }
-                  />
-                  <ReadinessItem
-                    ok={hasValidOnlineStock}
-                    locked={!canManageStock}
-                    label={
-                      !canManageStock
-                        ? 'Stock en depósito online (requiere permiso de stock)'
-                        : !hasActiveOnlineWarehouse
-                          ? 'No hay un depósito online activo'
-                          : 'Stock inicial en depósito online'
-                    }
-                  />
-                </ul>
-              </CardContent>
-            </Card>
+            <OnlineReadinessCard
+              mode="create"
+              isOnlinePublishable={form.data.is_online_publishable}
+              isArticleActive={isArticleActive}
+              selectedCategory={selectedCategory}
+              hasValidOnlinePrice={hasValidOnlinePrice}
+              hasValidOnlineStock={hasValidOnlineStock}
+              canManagePricing={canManagePricing}
+              canManageStock={canManageStock}
+              hasApplicableOnlinePriceList={
+                onlineApplicablePriceListIds.length > 0
+              }
+              hasActiveOnlineWarehouse={hasActiveOnlineWarehouse}
+            />
 
             <div className="flex flex-col gap-2">
               <Button
@@ -1193,31 +793,6 @@ export default function CreateArticle({
         </form>
       </div>
     </>
-  );
-}
-
-function ReadinessItem({
-  ok,
-  locked = false,
-  label,
-}: {
-  ok: boolean;
-  locked?: boolean;
-  label: string;
-}) {
-  return (
-    <li className="flex items-start gap-2">
-      {ok ? (
-        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-      ) : locked ? (
-        <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      ) : (
-        <CircleDashed className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-      )}
-      <span className={ok ? 'text-foreground' : 'text-muted-foreground'}>
-        {label}
-      </span>
-    </li>
   );
 }
 

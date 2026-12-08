@@ -80,6 +80,7 @@ Route::middleware(['internal.staff', 'verified'])->group(function () {
         Route::get('/', [ArticleController::class, 'index'])->name('index');
         Route::get('create', [ArticleController::class, 'create'])->name('create');
         Route::post('/', [ArticleController::class, 'store'])->name('store');
+        Route::get('{article}/edit', [ArticleController::class, 'edit'])->name('edit');
         Route::put('{article}', [ArticleController::class, 'update'])->name('update');
         Route::delete('{article}', [ArticleController::class, 'destroy'])->name('destroy');
         Route::post('{article}/suppliers', [ArticleSupplierController::class, 'storeForArticle'])->name('suppliers.store');
