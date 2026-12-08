@@ -1,10 +1,15 @@
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
+  AlertCircle,
   Ban,
+  CheckCircle2,
+  ExternalLink,
   ImagePlus,
+  Package,
   Pencil,
   Plus,
   Search,
+  Tag,
   Trash2,
   Truck,
   Upload,
@@ -13,7 +18,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   destroy,
-  store,
   update,
 } from '@/actions/App/Http/Controllers/Catalog/ArticleController';
 import Heading from '@/components/heading';
@@ -33,6 +37,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -47,8 +56,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useCan } from '@/hooks/use-can';
 import { panel } from '@/routes';
-import { index } from '@/routes/catalog/articles';
+import { create as createArticleRoute, index } from '@/routes/catalog/articles';
+import { create as createStockAdjustmentRoute } from '@/routes/inventory/adjustments';
+import {
+  index as priceListsIndexRoute,
+  show as priceListShowRoute,
+} from '@/routes/pricing/price-lists';
 import type { BreadcrumbItem } from '@/types';
 import ManageArticleSuppliersDialog from './components/manage-article-suppliers-dialog';
 
@@ -67,6 +82,11 @@ type SortColumn =
   | 'unit_of_measure_name'
   | 'status';
 
+type OnlineQuickActions = {
+  suggested_price_list_id: number | null;
+  online_warehouse_id: number | null;
+};
+
 type Props = {
   articles: Article[];
   categories: Category[];
@@ -74,6 +94,7 @@ type Props = {
   unitsOfMeasure: UnitOfMeasure[];
   vatRates?: VatRate[];
   availableSuppliers: Supplier[];
+  onlineQuickActions?: OnlineQuickActions;
 };
 
 type ArticleFormData = {
@@ -120,40 +141,32 @@ export default function ArticlesIndex({
   unitsOfMeasure = [],
   vatRates = [],
   availableSuppliers = [],
+  onlineQuickActions = {
+    suggested_price_list_id: null,
+    online_warehouse_id: null,
+  },
 }: Props) {
+  const can = useCan();
+  const canManagePricing = can('manage-pricing');
+  const canManageStock = can('manage-stock');
+
   const [searchTerm, setSearchTerm] = useState('');
   const [sortColumn, setSortColumn] = useState<SortColumn>('description');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [managingSuppliersArticle, setManagingSuppliersArticle] =
     useState<Article | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 10;
 
-  const createForm = useForm<ArticleFormData>(emptyForm);
   const editForm = useForm<ArticleFormData>(emptyForm);
-  const createFileInputRef = useRef<HTMLInputElement | null>(null);
   const editFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const createPreviewUrl = useMemo(
-    () =>
-      createForm.data.image ? URL.createObjectURL(createForm.data.image) : null,
-    [createForm.data.image],
-  );
   const editPreviewUrl = useMemo(
     () =>
       editForm.data.image ? URL.createObjectURL(editForm.data.image) : null,
     [editForm.data.image],
   );
-
-  useEffect(() => {
-    return () => {
-      if (createPreviewUrl) {
-        URL.revokeObjectURL(createPreviewUrl);
-      }
-    };
-  }, [createPreviewUrl]);
 
   useEffect(() => {
     return () => {
@@ -234,17 +247,6 @@ export default function ArticlesIndex({
     safeCurrentPage * PAGE_SIZE,
   );
 
-  const openCreate = () => {
-    createForm.setData(emptyForm);
-    createForm.clearErrors();
-
-    if (createFileInputRef.current) {
-      createFileInputRef.current.value = '';
-    }
-
-    setIsCreateOpen(true);
-  };
-
   const openEdit = (article: Article) => {
     const category = categories.find((c) => c.id === article.category_id);
     const rootId = category?.parent_id
@@ -281,34 +283,6 @@ export default function ArticlesIndex({
     data.subcategory_id && data.subcategory_id !== NO_SUBCATEGORY
       ? data.subcategory_id
       : data.category_id;
-
-  const submitCreate = (event: React.FormEvent) => {
-    event.preventDefault();
-
-    createForm.transform((data) => ({
-      description: data.description,
-      internal_code: data.internal_code,
-      barcode: data.barcode,
-      category_id: resolveCategoryId(data),
-      subcategory_id: data.subcategory_id,
-      brand_id: data.brand_id === NO_BRAND ? '' : data.brand_id,
-      unit_of_measure_id: data.unit_of_measure_id,
-      vat_rate_id: data.vat_rate_id,
-      status: data.status,
-      is_online_publishable: data.is_online_publishable,
-      ...(data.image ? { image: data.image } : {}),
-    }));
-
-    createForm.post(store.url(), {
-      forceFormData: true,
-      preserveScroll: true,
-      onSuccess: () => {
-        setIsCreateOpen(false);
-        toast.success('Artículo creado correctamente');
-      },
-      onError: () => toast.error('Revisá los datos del artículo'),
-    });
-  };
 
   const submitEdit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -350,12 +324,12 @@ export default function ArticlesIndex({
     });
   };
 
-  const formFields = (form: typeof createForm, prefix: 'create' | 'edit') => (
+  const formFields = (form: typeof editForm) => (
     <div className="grid gap-4 py-4">
       <div className="grid gap-2">
-        <Label htmlFor={`${prefix}-article-description`}>Descripción *</Label>
+        <Label htmlFor="edit-article-description">Descripción *</Label>
         <Input
-          id={`${prefix}-article-description`}
+          id="edit-article-description"
           value={form.data.description}
           onChange={(event) => form.setData('description', event.target.value)}
           required
@@ -365,11 +339,9 @@ export default function ArticlesIndex({
 
       <div className="grid grid-cols-2 gap-4">
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-internal-code`}>
-            Código interno *
-          </Label>
+          <Label htmlFor="edit-article-internal-code">Código interno *</Label>
           <Input
-            id={`${prefix}-article-internal-code`}
+            id="edit-article-internal-code"
             value={form.data.internal_code}
             onChange={(event) =>
               form.setData('internal_code', event.target.value)
@@ -380,9 +352,9 @@ export default function ArticlesIndex({
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-barcode`}>Código de barras</Label>
+          <Label htmlFor="edit-article-barcode">Código de barras</Label>
           <Input
-            id={`${prefix}-article-barcode`}
+            id="edit-article-barcode"
             value={form.data.barcode}
             onChange={(event) => form.setData('barcode', event.target.value)}
           />
@@ -392,7 +364,7 @@ export default function ArticlesIndex({
 
       <div className="grid grid-cols-2 gap-4">
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-category`}>Categoría *</Label>
+          <Label htmlFor="edit-article-category">Categoría *</Label>
           <Select
             value={form.data.category_id}
             onValueChange={(val) =>
@@ -403,7 +375,7 @@ export default function ArticlesIndex({
               }))
             }
           >
-            <SelectTrigger id={`${prefix}-article-category`}>
+            <SelectTrigger id="edit-article-category">
               <SelectValue placeholder="Seleccioná una categoría" />
             </SelectTrigger>
             <SelectContent>
@@ -418,7 +390,7 @@ export default function ArticlesIndex({
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-subcategory`}>Subcategoría</Label>
+          <Label htmlFor="edit-article-subcategory">Subcategoría</Label>
           <Select
             value={form.data.subcategory_id || NO_SUBCATEGORY}
             onValueChange={(val) =>
@@ -426,7 +398,7 @@ export default function ArticlesIndex({
             }
             disabled={subcategoriesOf(form.data.category_id).length === 0}
           >
-            <SelectTrigger id={`${prefix}-article-subcategory`}>
+            <SelectTrigger id="edit-article-subcategory">
               <SelectValue placeholder="Sin subcategoría" />
             </SelectTrigger>
             <SelectContent>
@@ -443,12 +415,12 @@ export default function ArticlesIndex({
 
       <div className="grid grid-cols-2 gap-4">
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-brand`}>Marca</Label>
+          <Label htmlFor="edit-article-brand">Marca</Label>
           <Select
             value={form.data.brand_id}
             onValueChange={(val) => form.setData('brand_id', val)}
           >
-            <SelectTrigger id={`${prefix}-article-brand`}>
+            <SelectTrigger id="edit-article-brand">
               <SelectValue placeholder="Seleccioná una marca" />
             </SelectTrigger>
             <SelectContent>
@@ -464,12 +436,12 @@ export default function ArticlesIndex({
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-unit`}>Unidad de medida *</Label>
+          <Label htmlFor="edit-article-unit">Unidad de medida *</Label>
           <Select
             value={form.data.unit_of_measure_id}
             onValueChange={(val) => form.setData('unit_of_measure_id', val)}
           >
-            <SelectTrigger id={`${prefix}-article-unit`}>
+            <SelectTrigger id="edit-article-unit">
               <SelectValue placeholder="Seleccioná una unidad" />
             </SelectTrigger>
             <SelectContent>
@@ -486,14 +458,14 @@ export default function ArticlesIndex({
 
       <div className="grid grid-cols-2 gap-4">
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-vat`}>
+          <Label htmlFor="edit-article-vat">
             Alícuota de IVA {form.data.status === 'active' ? '*' : ''}
           </Label>
           <Select
             value={form.data.vat_rate_id}
             onValueChange={(val) => form.setData('vat_rate_id', val)}
           >
-            <SelectTrigger id={`${prefix}-article-vat`}>
+            <SelectTrigger id="edit-article-vat">
               <SelectValue placeholder="Seleccioná una alícuota" />
             </SelectTrigger>
             <SelectContent>
@@ -508,12 +480,12 @@ export default function ArticlesIndex({
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor={`${prefix}-article-status`}>Estado *</Label>
+          <Label htmlFor="edit-article-status">Estado *</Label>
           <Select
             value={form.data.status}
             onValueChange={(val) => form.setData('status', val)}
           >
-            <SelectTrigger id={`${prefix}-article-status`}>
+            <SelectTrigger id="edit-article-status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -527,23 +499,23 @@ export default function ArticlesIndex({
 
       <div className="flex items-center gap-2">
         <Checkbox
-          id={`${prefix}-article-online`}
+          id="edit-article-online"
           checked={form.data.is_online_publishable}
           onCheckedChange={(checked) =>
             form.setData('is_online_publishable', checked === true)
           }
         />
-        <Label htmlFor={`${prefix}-article-online`}>
+        <Label htmlFor="edit-article-online">
           Publicable en el canal online
         </Label>
       </div>
       <InputError message={form.errors.is_online_publishable} />
 
       <div className="grid gap-2">
-        <Label htmlFor={`${prefix}-article-image`}>Imagen del producto</Label>
+        <Label htmlFor="edit-article-image">Imagen del producto</Label>
         <input
-          ref={prefix === 'create' ? createFileInputRef : editFileInputRef}
-          id={`${prefix}-article-image`}
+          ref={editFileInputRef}
+          id="edit-article-image"
           type="file"
           accept="image/jpeg,image/png,image/webp"
           className="sr-only"
@@ -559,14 +531,10 @@ export default function ArticlesIndex({
         />
         {(() => {
           const previewUrl =
-            prefix === 'create'
-              ? createPreviewUrl
-              : (editPreviewUrl ??
-                (!form.data.remove_image
-                  ? (editingArticle?.image_url ?? null)
-                  : null));
-          const fileInputRef =
-            prefix === 'create' ? createFileInputRef : editFileInputRef;
+            editPreviewUrl ??
+            (!form.data.remove_image
+              ? (editingArticle?.image_url ?? null)
+              : null);
 
           if (previewUrl) {
             return (
@@ -591,7 +559,7 @@ export default function ArticlesIndex({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => editFileInputRef.current?.click()}
                   >
                     <Upload className="mr-1.5 size-3.5" />
                     Cambiar
@@ -603,14 +571,14 @@ export default function ArticlesIndex({
                     aria-label="Quitar imagen"
                     title="Quitar imagen"
                     onClick={() => {
-                      if (fileInputRef.current) {
-                        fileInputRef.current.value = '';
+                      if (editFileInputRef.current) {
+                        editFileInputRef.current.value = '';
                       }
 
                       form.setData((data) => ({
                         ...data,
                         image: null,
-                        remove_image: prefix === 'edit',
+                        remove_image: true,
                       }));
                     }}
                   >
@@ -624,7 +592,7 @@ export default function ArticlesIndex({
           return (
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => editFileInputRef.current?.click()}
               className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-4 py-5 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted/40 hover:text-foreground"
             >
               <ImagePlus className="size-4" />
@@ -636,6 +604,121 @@ export default function ArticlesIndex({
       </div>
     </div>
   );
+
+  const renderOnlineReadiness = (article: Article) => {
+    const readiness = article.online_readiness;
+
+    if (!readiness || readiness.status === 'not_publishable') {
+      return (
+        <Badge variant="secondary" className="text-muted-foreground">
+          No publicable
+        </Badge>
+      );
+    }
+
+    if (readiness.status === 'visible') {
+      return (
+        <Badge
+          variant="outline"
+          className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+        >
+          <CheckCircle2 className="size-3" />
+          {readiness.label}
+        </Badge>
+      );
+    }
+
+    const isOutOfStock = readiness.status === 'out_of_stock';
+    const priceHref = onlineQuickActions.suggested_price_list_id
+      ? priceListShowRoute(onlineQuickActions.suggested_price_list_id)
+      : priceListsIndexRoute();
+    const stockHref = createStockAdjustmentRoute(
+      onlineQuickActions.online_warehouse_id
+        ? { query: { warehouse_id: onlineQuickActions.online_warehouse_id } }
+        : undefined,
+    );
+
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center focus:outline-none"
+            title="Ver requisitos pendientes para la tienda online"
+          >
+            <Badge
+              variant="outline"
+              className={
+                isOutOfStock
+                  ? 'gap-1 border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
+                  : 'gap-1 border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20'
+              }
+            >
+              <AlertCircle className="size-3" />
+              {readiness.label}
+            </Badge>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-72 space-y-3">
+          <div className="space-y-1">
+            <p className="text-sm font-medium">
+              {isOutOfStock
+                ? 'Visible en tienda, sin stock'
+                : 'No aparece en la tienda online'}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Requisitos pendientes para venderlo online:
+            </p>
+          </div>
+          <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+            {readiness.missing_requirements.map((req) => (
+              <li key={req}>{req}</li>
+            ))}
+          </ul>
+          <div className="flex flex-col gap-1.5 pt-1">
+            {!readiness.has_online_price && canManagePricing && (
+              <Button
+                variant="outline"
+                size="sm"
+                asChild
+                className="justify-between"
+              >
+                <Link href={priceHref}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Tag className="size-3.5" />
+                    Asignar precio
+                  </span>
+                  <ExternalLink className="size-3" />
+                </Link>
+              </Button>
+            )}
+            {!readiness.has_online_price && !canManagePricing && (
+              <p className="text-xs text-muted-foreground">
+                La asignación de precios requiere permiso de Gerente o
+                Administrador.
+              </p>
+            )}
+            {!readiness.has_online_stock && canManageStock && (
+              <Button
+                variant="outline"
+                size="sm"
+                asChild
+                className="justify-between"
+              >
+                <Link href={stockHref}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Package className="size-3.5" />
+                    Cargar stock inicial
+                  </span>
+                  <ExternalLink className="size-3" />
+                </Link>
+              </Button>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+    );
+  };
 
   return (
     <>
@@ -658,9 +741,11 @@ export default function ArticlesIndex({
               className="pl-9"
             />
           </div>
-          <Button onClick={openCreate}>
-            <Plus className="mr-1.5 size-4" />
-            Nuevo artículo
+          <Button asChild>
+            <Link href={createArticleRoute()}>
+              <Plus className="mr-1.5 size-4" />
+              Nuevo artículo
+            </Link>
           </Button>
         </div>
         <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
@@ -714,8 +799,9 @@ export default function ArticlesIndex({
                   currentColumn={sortColumn}
                   direction={sortDirection}
                   onSort={handleSort}
-                  className="w-28"
+                  className="w-24"
                 />
+                <TableHead className="w-32">Tienda online</TableHead>
                 <TableHead className="w-36 text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
@@ -723,7 +809,7 @@ export default function ArticlesIndex({
               {filteredArticles.length === 0 ? (
                 <TableRow>
                   <TableCell
-                    colSpan={8}
+                    colSpan={9}
                     className="py-12 text-center text-muted-foreground"
                   >
                     No se encontraron artículos registrados.
@@ -761,6 +847,7 @@ export default function ArticlesIndex({
                         {article.status_label}
                       </Badge>
                     </TableCell>
+                    <TableCell>{renderOnlineReadiness(article)}</TableCell>
                     <TableCell className="text-right">
                       <Button
                         variant="ghost"
@@ -809,28 +896,6 @@ export default function ArticlesIndex({
           entityName="artículos"
         />
       </div>
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <form onSubmit={submitCreate}>
-            <DialogHeader>
-              <DialogTitle>Nuevo artículo</DialogTitle>
-            </DialogHeader>
-            {formFields(createForm, 'create')}
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsCreateOpen(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={createForm.processing}>
-                Crear artículo
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
       <Dialog
         open={editingArticle !== null}
         onOpenChange={(open) => !open && setEditingArticle(null)}
@@ -840,7 +905,7 @@ export default function ArticlesIndex({
             <DialogHeader>
               <DialogTitle>Editar artículo</DialogTitle>
             </DialogHeader>
-            {formFields(editForm, 'edit')}
+            {formFields(editForm)}
             <DialogFooter>
               <Button
                 type="button"

@@ -78,6 +78,7 @@ Route::middleware(['internal.staff', 'verified'])->group(function () {
 
     Route::prefix('catalog/articles')->name('catalog.articles.')->middleware('can:manage-catalog')->group(function () {
         Route::get('/', [ArticleController::class, 'index'])->name('index');
+        Route::get('create', [ArticleController::class, 'create'])->name('create');
         Route::post('/', [ArticleController::class, 'store'])->name('store');
         Route::put('{article}', [ArticleController::class, 'update'])->name('update');
         Route::delete('{article}', [ArticleController::class, 'destroy'])->name('destroy');
