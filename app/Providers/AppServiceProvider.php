@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Database\Connectors\RetryingPostgresConnector;
 use App\Enums\Security\Permission;
 use App\Enums\Security\UserRole;
 use App\Models\User;
@@ -23,7 +24,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind('db.connector.pgsql', RetryingPostgresConnector::class);
     }
 
     /**
