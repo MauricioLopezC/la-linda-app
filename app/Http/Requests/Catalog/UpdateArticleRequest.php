@@ -46,7 +46,7 @@ class UpdateArticleRequest extends FormRequest
             'is_online_publishable' => ['nullable', 'boolean'],
             'image' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'remove_image' => ['nullable', 'boolean'],
-            'image_url' => ['nullable', 'string', 'max:500'],
+            'image_url' => ['nullable', 'url:http,https', 'max:500'],
         ];
     }
 

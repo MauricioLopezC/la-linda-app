@@ -38,6 +38,7 @@ use App\Http\Controllers\Sales\PointOfSaleController;
 use App\Http\Controllers\Sales\SaleController;
 use App\Http\Controllers\Security\RoleHomeController;
 use App\Http\Middleware\Ecommerce\ReconcileExpiredReservations;
+use App\Http\Middleware\Ecommerce\VerifyMercadoPagoWebhookSignature;
 use Illuminate\Support\Facades\Route;
 
 Route::inertia('/', 'welcome')->name('home');
@@ -254,7 +255,9 @@ Route::middleware(['internal.staff', 'verified'])->group(function () {
         });
 });
 
-Route::post('webhooks/mercadopago', MercadoPagoWebhookController::class)->name('webhooks.mercadopago');
+Route::post('webhooks/mercadopago', MercadoPagoWebhookController::class)
+    ->middleware(['throttle:60,1', VerifyMercadoPagoWebhookSignature::class])
+    ->name('webhooks.mercadopago');
 
 Route::prefix('tienda')->name('tienda.')->middleware(ReconcileExpiredReservations::class)->group(function () {
     Route::get('/', [StoreHomeController::class, 'index'])->name('home');
@@ -275,11 +278,15 @@ Route::prefix('tienda')->name('tienda.')->middleware(ReconcileExpiredReservation
         });
 
         Route::get('checkout', [CheckoutController::class, 'show'])->name('checkout.show');
-        Route::post('checkout', [CheckoutController::class, 'store'])->name('checkout.store');
+        Route::post('checkout', [CheckoutController::class, 'store'])
+            ->middleware('throttle:checkout')
+            ->name('checkout.store');
 
         Route::prefix('mis-pedidos')->name('orders.')->group(function () {
             Route::get('/', [WebOrderController::class, 'index'])->name('index');
-            Route::post('{web_order}/pagar', [WebOrderPaymentController::class, 'store'])->name('pay');
+            Route::post('{web_order}/pagar', [WebOrderPaymentController::class, 'store'])
+                ->middleware('throttle:order-payment')
+                ->name('pay');
             Route::get('{web_order}/retorno', [WebOrderPaymentReturnController::class, 'show'])->name('payment-return');
             Route::get('{web_order}/factura/pdf', [WebOrderController::class, 'invoicePdf'])->name('invoice.pdf');
             Route::get('{web_order}', [WebOrderController::class, 'show'])->name('show');

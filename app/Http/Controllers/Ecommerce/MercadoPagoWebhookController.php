@@ -2,23 +2,18 @@
 
 namespace App\Http\Controllers\Ecommerce;
 
-use App\Actions\Ecommerce\ProcessMercadoPagoPaymentNotification;
 use App\Http\Controllers\Controller;
+use App\Jobs\Ecommerce\ProcessMercadoPagoPaymentJob;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
-use InvalidArgumentException;
-use Throwable;
 
 class MercadoPagoWebhookController extends Controller
 {
     /**
-     * Handle incoming notifications from Mercado Pago webhook.
+     * Queue incoming payment notifications from the Mercado Pago webhook.
      */
-    public function __invoke(
-        Request $request,
-        ProcessMercadoPagoPaymentNotification $processNotification,
-    ): JsonResponse {
+    public function __invoke(Request $request): JsonResponse
+    {
         $type = $request->input('type') ?? $request->input('topic') ?? $request->query('topic');
         $paymentId = $request->input('data.id') ?? $request->input('id') ?? $request->query('id');
 
@@ -31,18 +26,8 @@ class MercadoPagoWebhookController extends Controller
             return response()->json(['status' => 'ignored', 'reason' => 'missing_payment_id']);
         }
 
-        try {
-            $result = $processNotification->execute((string) $paymentId);
+        ProcessMercadoPagoPaymentJob::dispatch((string) $paymentId);
 
-            return response()->json($result['data'], $result['status_code']);
-        } catch (InvalidArgumentException $exception) {
-            Log::error("Mercado Pago webhook: validation failed for payment {$paymentId}: {$exception->getMessage()}");
-
-            return response()->json(['error' => $exception->getMessage()], 422);
-        } catch (Throwable $exception) {
-            Log::error("Mercado Pago webhook: error processing payment {$paymentId}: {$exception->getMessage()}");
-
-            return response()->json(['error' => 'mercadopago_api_error'], 500);
-        }
+        return response()->json(['status' => 'queued']);
     }
 }

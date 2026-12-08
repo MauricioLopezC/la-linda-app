@@ -99,6 +99,7 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'connect_retry_seconds' => (int) env('DB_CONNECT_RETRY_SECONDS', 0),
         ],
 
         'sqlsrv' => [

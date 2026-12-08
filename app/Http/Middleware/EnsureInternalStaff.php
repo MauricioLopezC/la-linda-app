@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureInternalStaff
@@ -19,6 +20,20 @@ class EnsureInternalStaff
 
         if (! $user) {
             return redirect()->guest(route('login'));
+        }
+
+        if (! $user->is_active) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            if ($request->expectsJson()) {
+                abort(Response::HTTP_FORBIDDEN, 'Su cuenta ha sido desactivada. Comuníquese con el administrador.');
+            }
+
+            return redirect()->route('login')->withErrors([
+                'email' => 'Su cuenta ha sido desactivada. Comuníquese con el administrador.',
+            ]);
         }
 
         if ($user->isClient()) {
