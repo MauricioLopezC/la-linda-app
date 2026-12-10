@@ -21,11 +21,18 @@ use Inertia\Response;
 
 class WarehouseOrderController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 15, 25, 50, 100];
+
     /**
      * Display the warehouse orders inbox with status counters and filters.
      */
     public function index(WarehouseOrderFilterRequest $request): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 15);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 15;
         $counts = [
             'paid' => WebOrder::query()->where('status', WebOrderStatus::Paid)->count(),
             'in_preparation' => WebOrder::query()->where('status', WebOrderStatus::InPreparation)->count(),
@@ -80,7 +87,7 @@ class WarehouseOrderController extends Controller
         $orders = $query
             ->orderByDesc('paid_at')
             ->orderByDesc('id')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
         $branches = Branch::query()
@@ -98,6 +105,7 @@ class WarehouseOrderController extends Controller
                 'date_from' => $request->input('date_from'),
                 'date_to' => $request->input('date_to'),
                 'search' => $request->input('search'),
+                'per_page' => $perPage,
             ],
             'branches' => $branches,
         ]);

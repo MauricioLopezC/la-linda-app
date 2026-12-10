@@ -45,11 +45,21 @@ test('user can view customers list with default customer and filter by search, c
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('customers/index')
-            ->has('customers', 3)
+            ->has('customers.data', 3)
+            ->where('customers.total', 3)
+            ->where('customers.current_page', 1)
+            ->where('customers.per_page', 10)
+            ->where('filters.search', '')
+            ->where('filters.tax_condition', 'all')
+            ->where('filters.person_type', 'all')
+            ->where('filters.status', 'all')
+            ->where('filters.sort', 'name')
+            ->where('filters.direction', 'asc')
+            ->where('filters.per_page', 10)
             ->has('taxConditions')
             ->has('personTypes')
             ->has('idTypes')
-            ->where('customers.0.is_default', true)
+            ->where('customers.data.0.is_default', true)
         );
 
     // Filter by search name
@@ -57,8 +67,8 @@ test('user can view customers list with default customer and filter by search, c
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('customers/index')
-            ->has('customers', 1)
-            ->where('customers.0.name', 'Distribuidora del Norte S.A.')
+            ->has('customers.data', 1)
+            ->where('customers.data.0.name', 'Distribuidora del Norte S.A.')
         );
 
     // Filter by search CUIT with formatting
@@ -66,8 +76,8 @@ test('user can view customers list with default customer and filter by search, c
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('customers/index')
-            ->has('customers', 1)
-            ->where('customers.0.name', 'Distribuidora del Norte S.A.')
+            ->has('customers.data', 1)
+            ->where('customers.data.0.name', 'Distribuidora del Norte S.A.')
         );
 
     // Filter by tax condition
@@ -75,8 +85,8 @@ test('user can view customers list with default customer and filter by search, c
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('customers/index')
-            ->has('customers', 1)
-            ->where('customers.0.name', 'Martín Gómez')
+            ->has('customers.data', 1)
+            ->where('customers.data.0.name', 'Martín Gómez')
         );
 
     // Filter by status active
@@ -84,7 +94,67 @@ test('user can view customers list with default customer and filter by search, c
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('customers/index')
-            ->has('customers', 2)
+            ->has('customers.data', 2)
+        );
+});
+
+test('customer listing paginates, sorts keeping default pinned first and ignores invalid parameters', function () {
+    $user = User::factory()->create();
+
+    $default = Customer::factory()->defaultCustomer()->create();
+    Customer::factory()->count(14)->create();
+
+    $this->actingAs($user)->get(route('customers.index', ['page' => 2, 'per_page' => 10]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('customers.data', 5)
+            ->where('customers.total', 15)
+            ->where('customers.current_page', 2)
+            ->where('customers.last_page', 2)
+            ->where('customers.per_page', 10)
+        );
+
+    $this->actingAs($user)->get(route('customers.index', ['per_page' => 25]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('customers.data', 15)
+            ->where('customers.per_page', 25)
+            ->where('filters.per_page', 25)
+        );
+
+    $this->actingAs($user)->get(route('customers.index', [
+        'sort' => 'name',
+        'direction' => 'desc',
+        'per_page' => 25,
+    ]))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) use ($default): void {
+            $page->where('filters.sort', 'name')
+                ->where('filters.direction', 'desc')
+                ->where('customers.data.0.id', $default->id);
+
+            $ids = collect($page->toArray()['props']['customers']['data'])
+                ->pluck('id')
+                ->all();
+            $expected = Customer::query()
+                ->orderByDesc('is_default')
+                ->orderByDesc('name')
+                ->orderBy('id')
+                ->pluck('id')
+                ->all();
+            expect($ids)->toBe($expected);
+        });
+
+    $this->actingAs($user)->get(route('customers.index', [
+        'sort' => 'non_existent_column',
+        'direction' => 'invalid',
+        'per_page' => 999,
+    ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'name')
+            ->where('filters.direction', 'asc')
+            ->where('filters.per_page', 10)
         );
 });
 
@@ -492,7 +562,7 @@ test('customer index provides available price lists and customer price list name
             ->component('customers/index')
             ->has('availablePriceLists', 1)
             ->where('availablePriceLists.0.id', $particularList->id)
-            ->where('customers.0.price_list_name', 'Lista Mayoristas')
+            ->where('customers.data.0.price_list_name', 'Lista Mayoristas')
         );
 });
 

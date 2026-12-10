@@ -38,7 +38,121 @@ test('user can view article management', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('catalog/articles/index')
-            ->has('articles', 2)
+            ->has('articles.data', 2)
+            ->where('articles.total', 2)
+            ->where('articles.current_page', 1)
+            ->where('articles.per_page', 10)
+            ->where('filters.search', '')
+            ->where('filters.sort', 'description')
+            ->where('filters.direction', 'asc')
+            ->where('filters.per_page', 10)
+        );
+});
+
+test('article listing paginates and supports per_page and page query parameters', function () {
+    $user = User::factory()->create();
+    Article::factory()->count(15)->create();
+
+    $this->actingAs($user)->get(route('catalog.articles.index', ['page' => 2, 'per_page' => 10]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('articles.data', 5)
+            ->where('articles.total', 15)
+            ->where('articles.current_page', 2)
+            ->where('articles.last_page', 2)
+            ->where('articles.per_page', 10)
+        );
+
+    $this->actingAs($user)->get(route('catalog.articles.index', ['per_page' => 25]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('articles.data', 15)
+            ->where('articles.per_page', 25)
+            ->where('filters.per_page', 25)
+        );
+});
+
+test('article listing filters by search across description, internal code, barcode, brand and category', function () {
+    $user = User::factory()->create();
+    $brand = Brand::factory()->create(['name' => 'La Serenísima']);
+    $category = Category::factory()->create(['name' => 'Lácteos']);
+
+    $matching = Article::factory()->create([
+        'description' => 'Leche Entera Tetra Brik 1 L',
+        'internal_code' => 'LAC-001',
+        'barcode' => '7790001112223',
+        'brand_id' => $brand->id,
+        'category_id' => $category->id,
+    ]);
+
+    Article::factory()->create([
+        'description' => 'Yerba Mate Suave Paquete 1 kg',
+        'internal_code' => 'YER-999',
+        'barcode' => '7799998887776',
+    ]);
+
+    foreach (['leche', 'lac-001', '7790001112223', 'serenísima', 'lácteos'] as $term) {
+        $this->actingAs($user)->get(route('catalog.articles.index', ['search' => $term]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('articles.data', 1)
+                ->where('articles.data.0.id', $matching->id)
+                ->where('filters.search', $term)
+            );
+    }
+});
+
+test('article listing sorts by direct and related columns and ignores invalid parameters', function () {
+    $user = User::factory()->create();
+    $brandAlpha = Brand::factory()->create(['name' => 'Alpha']);
+    $brandZeta = Brand::factory()->create(['name' => 'Zeta']);
+    $catBebidas = Category::factory()->create(['name' => 'Bebidas']);
+    $catAlmacen = Category::factory()->create(['name' => 'Almacén']);
+
+    $articleA = Article::factory()->create([
+        'description' => 'Agua Mineral 1.5 L',
+        'internal_code' => 'B-200',
+        'brand_id' => $brandZeta->id,
+        'category_id' => $catBebidas->id,
+    ]);
+    $articleB = Article::factory()->create([
+        'description' => 'Yerba Mate 1 kg',
+        'internal_code' => 'A-100',
+        'brand_id' => $brandAlpha->id,
+        'category_id' => $catAlmacen->id,
+    ]);
+
+    $this->actingAs($user)->get(route('catalog.articles.index', ['sort' => 'internal_code', 'direction' => 'asc']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('articles.data.0.id', $articleB->id)
+            ->where('articles.data.1.id', $articleA->id)
+        );
+
+    $this->actingAs($user)->get(route('catalog.articles.index', ['sort' => 'brand_name', 'direction' => 'desc']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('articles.data.0.id', $articleA->id)
+            ->where('articles.data.1.id', $articleB->id)
+        );
+
+    $this->actingAs($user)->get(route('catalog.articles.index', ['sort' => 'category_name', 'direction' => 'asc']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('articles.data.0.id', $articleB->id)
+            ->where('articles.data.1.id', $articleA->id)
+        );
+
+    $this->actingAs($user)->get(route('catalog.articles.index', [
+        'sort' => 'non_existent_column',
+        'direction' => 'invalid',
+        'per_page' => 999,
+    ]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'description')
+            ->where('filters.direction', 'asc')
+            ->where('filters.per_page', 10)
         );
 });
 
@@ -261,7 +375,7 @@ test('article management exposes active vat rates and article vat rate', functio
             ->component('catalog/articles/index')
             ->has('vatRates', 1)
             ->where('vatRates.0.id', $vatRate->id)
-            ->where('articles.0.vat_rate_percentage', 21)
+            ->where('articles.data.0.vat_rate_percentage', 21)
         );
 });
 
@@ -296,7 +410,7 @@ test('user can create an article with an uploaded image served through the app',
     $this->actingAs($user)->get(route('catalog.articles.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('articles.0.image_url', $resolvedUrl)
+            ->where('articles.data.0.image_url', $resolvedUrl)
         );
 
     // Publicly accessible for the e-commerce storefront, streamed through the app.

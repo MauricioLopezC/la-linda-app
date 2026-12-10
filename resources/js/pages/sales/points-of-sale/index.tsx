@@ -1,16 +1,15 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Pencil, Plus, Power, Search } from 'lucide-react';
-import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   store,
   toggleStatus,
   update,
 } from '@/actions/App/Http/Controllers/Sales/PointOfSaleController';
+import { DataTable } from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -29,16 +28,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import type { BreadcrumbItem } from '@/types';
+import { createPointOfSaleColumns } from './columns';
 
 type PointOfSale = App.Data.Sales.PointOfSaleData;
 type Warehouse = App.Data.Inventory.WarehouseData;
@@ -56,8 +48,6 @@ export default function PointsOfSaleIndex({
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingPointOfSale, setEditingPointOfSale] =
     useState<PointOfSale | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
 
   const createForm = useForm({
     number: '',
@@ -72,21 +62,15 @@ export default function PointsOfSaleIndex({
   });
 
   const normalizedSearch = searchTerm.trim().toLowerCase();
-  const filteredPointsOfSale = pointsOfSale.filter(
-    (pos) =>
-      String(pos.number).toLowerCase().includes(normalizedSearch) ||
-      pos.warehouse_name.toLowerCase().includes(normalizedSearch) ||
-      pos.branch_name.toLowerCase().includes(normalizedSearch),
-  );
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredPointsOfSale.length / PAGE_SIZE),
-  );
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedPointsOfSale = filteredPointsOfSale.slice(
-    (safeCurrentPage - 1) * PAGE_SIZE,
-    safeCurrentPage * PAGE_SIZE,
+  const filteredPointsOfSale = useMemo(
+    () =>
+      pointsOfSale.filter(
+        (pos) =>
+          String(pos.number).toLowerCase().includes(normalizedSearch) ||
+          pos.warehouse_name.toLowerCase().includes(normalizedSearch) ||
+          pos.branch_name.toLowerCase().includes(normalizedSearch),
+      ),
+    [pointsOfSale, normalizedSearch],
   );
 
   const handleOpenCreate = () => {
@@ -110,15 +94,19 @@ export default function PointsOfSaleIndex({
     });
   };
 
-  const handleOpenEdit = (pointOfSale: PointOfSale) => {
-    setEditingPointOfSale(pointOfSale);
-    editForm.setData({
-      number: String(pointOfSale.number),
-      warehouse_id: String(pointOfSale.warehouse_id),
-      is_active: pointOfSale.is_active,
-    });
-    editForm.clearErrors();
-  };
+  const handleOpenEdit = useCallback(
+    (pointOfSale: PointOfSale) => {
+      setEditingPointOfSale(pointOfSale);
+      editForm.setData({
+        number: String(pointOfSale.number),
+        warehouse_id: String(pointOfSale.warehouse_id),
+        is_active: pointOfSale.is_active,
+      });
+      editForm.clearErrors();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,7 +127,7 @@ export default function PointsOfSaleIndex({
     });
   };
 
-  const handleToggleStatus = (pointOfSale: PointOfSale) => {
+  const handleToggleStatus = useCallback((pointOfSale: PointOfSale) => {
     router.patch(
       toggleStatus.url({ point_of_sale: pointOfSale.id }),
       {},
@@ -150,7 +138,16 @@ export default function PointsOfSaleIndex({
         },
       },
     );
-  };
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createPointOfSaleColumns({
+        onEdit: handleOpenEdit,
+        onToggleStatus: handleToggleStatus,
+      }),
+    [handleOpenEdit, handleToggleStatus],
+  );
 
   return (
     <>
@@ -164,26 +161,6 @@ export default function PointsOfSaleIndex({
           />
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por número, depósito o sucursal..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-9"
-            />
-          </div>
-
-          <Button onClick={handleOpenCreate} disabled={warehouses.length === 0}>
-            <Plus className="mr-1.5 size-4" />
-            Nuevo Punto de Venta
-          </Button>
-        </div>
-
         {warehouses.length === 0 && (
           <p className="text-sm text-muted-foreground">
             Primero registrá al menos un depósito para poder crear puntos de
@@ -191,67 +168,33 @@ export default function PointsOfSaleIndex({
           </p>
         )}
 
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Número</TableHead>
-                <TableHead>Depósito</TableHead>
-                <TableHead>Sucursal</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredPointsOfSale.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron puntos de venta registrados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedPointsOfSale.map((pos) => (
-                  <TableRow key={pos.id}>
-                    <TableCell className="font-medium">{pos.number}</TableCell>
-                    <TableCell>{pos.warehouse_name}</TableCell>
-                    <TableCell>{pos.branch_name}</TableCell>
-                    <TableCell>
-                      <Badge variant={pos.is_active ? 'default' : 'secondary'}>
-                        {pos.is_active ? 'Activo' : 'Inactivo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleOpenEdit(pos)}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleToggleStatus(pos)}
-                      >
-                        <Power className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        <TablePagination
-          currentPage={safeCurrentPage}
-          totalPages={totalPages}
-          totalItems={filteredPointsOfSale.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setCurrentPage}
+        <DataTable
+          tableId="sales-points-of-sale"
+          columns={columns}
+          data={filteredPointsOfSale}
+          getRowId={(row) => String(row.id)}
           entityName="puntos de venta"
+          emptyMessage="No se encontraron puntos de venta registrados."
+          toolbar={
+            <div className="relative max-w-sm min-w-[220px] flex-1">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Buscar por número, depósito o sucursal..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+          }
+          toolbarActions={
+            <Button
+              onClick={handleOpenCreate}
+              disabled={warehouses.length === 0}
+            >
+              <Plus className="mr-1.5 size-4" />
+              Nuevo Punto de Venta
+            </Button>
+          }
         />
       </div>
 

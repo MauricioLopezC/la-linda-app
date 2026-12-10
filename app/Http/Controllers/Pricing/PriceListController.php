@@ -21,6 +21,9 @@ use Inertia\Response;
 
 class PriceListController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 25, 50, 100];
+
     public function index(): Response
     {
         $priceLists = PriceList::query()->withCount('items')->orderBy('name')->get();
@@ -35,13 +38,19 @@ class PriceListController extends Controller
      */
     public function show(Request $request, PriceList $priceList, ConsultPriceListArticles $consultAction): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 25);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 25;
+
         $filters = [
             'search' => $request->query('search'),
             'category_id' => $request->filled('category_id') ? (int) $request->query('category_id') : null,
             'price_status' => $request->query('price_status', 'all'),
+            'per_page' => $perPage,
         ];
 
-        $articles = $consultAction->execute($priceList, $filters);
+        $articles = $consultAction->execute($priceList, $filters, $perPage);
 
         return Inertia::render('pricing/price-lists/show', [
             'priceList' => PriceListData::fromModel($priceList),

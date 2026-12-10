@@ -1,16 +1,6 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import {
-  FileText,
-  Landmark,
-  MapPin,
-  Package,
-  Pencil,
-  Plus,
-  Power,
-  Search,
-  Trash2,
-} from 'lucide-react';
-import { useState } from 'react';
+import { Plus, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   destroy,
@@ -18,10 +8,13 @@ import {
   toggleStatus,
   update,
 } from '@/actions/App/Http/Controllers/Purchasing/SupplierController';
+import { DataTable } from '@/components/data-table';
+import type {
+  ServerPaginatedData,
+  ServerSortState,
+} from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import SortableTableHead from '@/components/sortable-table-head';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -41,36 +34,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { panel } from '@/routes';
 import { index } from '@/routes/purchasing/suppliers';
 import type { BreadcrumbItem } from '@/types';
+import { createSupplierColumns } from './columns';
 import ManageSupplierArticlesDialog from './components/manage-supplier-articles-dialog';
 
 type Supplier = App.Data.Purchasing.SupplierData;
 type Article = App.Data.Catalog.ArticleData;
 type TaxConditionOption = App.Data.Purchasing.SupplierTaxConditionOptionData;
 
-type SupplierSortColumn =
-  'business_name' | 'tax_id' | 'tax_condition' | 'is_active';
+type SupplierFilters = {
+  search: string;
+  tax_condition: string;
+  status: string;
+  sort: string;
+  direction: 'asc' | 'desc';
+  per_page: number;
+};
 
 type Props = {
-  suppliers: Supplier[];
+  suppliers: ServerPaginatedData<Supplier>;
   taxConditions: TaxConditionOption[];
   availableArticles: Article[];
-  filters: {
-    search: string;
-    tax_condition: string;
-    status: string;
-  };
+  filters: SupplierFilters;
 };
 
 type SupplierFormData = {
@@ -85,19 +73,17 @@ type SupplierFormData = {
 };
 
 export default function SuppliersIndex({
-  suppliers = [],
+  suppliers,
   taxConditions = [],
   availableArticles = [],
   filters,
 }: Props) {
   const [searchTerm, setSearchTerm] = useState(filters.search ?? '');
-  const [sortColumn, setSortColumn] =
-    useState<SupplierSortColumn>('business_name');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [selectedTaxCondition, setSelectedTaxCondition] = useState(
     filters.tax_condition ?? 'all',
   );
   const [selectedStatus, setSelectedStatus] = useState(filters.status ?? 'all');
+  const [isTableLoading, setIsTableLoading] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
@@ -106,35 +92,7 @@ export default function SuppliersIndex({
   );
   const [managingArticlesSupplier, setManagingArticlesSupplier] =
     useState<Supplier | null>(null);
-
-  const handleSort = (column: string) => {
-    if (sortColumn === column) {
-      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortColumn(column as SupplierSortColumn);
-      setSortDirection('asc');
-    }
-  };
-
-  const sortedSuppliers = [...suppliers].sort((a, b) => {
-    let aVal = '';
-    let bVal = '';
-
-    if (sortColumn === 'is_active') {
-      aVal = a.is_active ? '1' : '0';
-      bVal = b.is_active ? '1' : '0';
-    } else {
-      aVal = (a[sortColumn] ?? '').toLowerCase();
-      bVal = (b[sortColumn] ?? '').toLowerCase();
-    }
-
-    const cmp = aVal.localeCompare(bVal, 'es', {
-      numeric: true,
-      sensitivity: 'base',
-    });
-
-    return sortDirection === 'asc' ? cmp : -cmp;
-  });
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const createForm = useForm<SupplierFormData>({
     business_name: '',
@@ -158,39 +116,98 @@ export default function SuppliersIndex({
     is_active: true,
   });
 
-  const handleApplyFilter = (
-    newSearch: string,
-    newTaxCondition: string,
-    newStatus: string,
-  ) => {
-    router.get(
-      index.url(),
-      {
-        search: newSearch || undefined,
-        tax_condition: newTaxCondition !== 'all' ? newTaxCondition : undefined,
-        status: newStatus !== 'all' ? newStatus : undefined,
-      },
-      {
-        preserveState: true,
-        preserveScroll: true,
-      },
-    );
+  const navigateTable = useCallback(
+    (overrides: {
+      search?: string;
+      tax_condition?: string;
+      status?: string;
+      sort?: string;
+      direction?: 'asc' | 'desc';
+      page?: number;
+      per_page?: number;
+    }) => {
+      const nextSearch = overrides.search ?? searchTerm;
+      const nextTaxCondition = overrides.tax_condition ?? selectedTaxCondition;
+      const nextStatus = overrides.status ?? selectedStatus;
+      const nextSort = overrides.sort ?? filters.sort;
+      const nextDirection = overrides.direction ?? filters.direction;
+      const nextPerPage = overrides.per_page ?? filters.per_page;
+      const nextPage = overrides.page;
+
+      const query: Record<string, string | number | undefined> = {
+        search: nextSearch.trim() || undefined,
+        tax_condition:
+          nextTaxCondition !== 'all' ? nextTaxCondition : undefined,
+        status: nextStatus !== 'all' ? nextStatus : undefined,
+        sort: nextSort !== 'business_name' ? nextSort : undefined,
+        direction: nextDirection !== 'asc' ? nextDirection : undefined,
+        per_page: nextPerPage !== 10 ? nextPerPage : undefined,
+        page: nextPage && nextPage > 1 ? nextPage : undefined,
+      };
+
+      router.get(
+        index.url({ query }),
+        {},
+        {
+          preserveState: true,
+          preserveScroll: true,
+          replace: true,
+          only: ['suppliers', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
+        },
+      );
+    },
+    [
+      searchTerm,
+      selectedTaxCondition,
+      selectedStatus,
+      filters.sort,
+      filters.direction,
+      filters.per_page,
+    ],
+  );
+
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value);
+
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+
+    searchTimeoutRef.current = setTimeout(() => {
+      navigateTable({ search: value, page: 1 });
+    }, 300);
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    handleApplyFilter(searchTerm, selectedTaxCondition, selectedStatus);
-  };
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const handleTaxConditionFilterChange = (val: string) => {
     setSelectedTaxCondition(val);
-    handleApplyFilter(searchTerm, val, selectedStatus);
+    navigateTable({ tax_condition: val, page: 1 });
   };
 
   const handleStatusFilterChange = (val: string) => {
     setSelectedStatus(val);
-    handleApplyFilter(searchTerm, selectedTaxCondition, val);
+    navigateTable({ status: val, page: 1 });
   };
+
+  const handleServerSortChange = useCallback(
+    (next: ServerSortState) => {
+      navigateTable({
+        sort: next.column,
+        direction: next.direction,
+        page: 1,
+      });
+    },
+    [navigateTable],
+  );
 
   const handleOpenCreate = () => {
     createForm.reset();
@@ -223,20 +240,23 @@ export default function SuppliersIndex({
     });
   };
 
-  const handleOpenEdit = (supplier: Supplier) => {
-    setEditingSupplier(supplier);
-    editForm.setData({
-      business_name: supplier.business_name,
-      tax_id: supplier.tax_id_raw,
-      tax_condition: supplier.tax_condition,
-      address: supplier.address ?? '',
-      rubro: supplier.rubro ?? '',
-      bank_account: supplier.bank_account ?? '',
-      commercial_terms: supplier.commercial_terms ?? '',
-      is_active: supplier.is_active,
-    });
-    editForm.clearErrors();
-  };
+  const handleOpenEdit = useCallback(
+    (supplier: Supplier) => {
+      setEditingSupplier(supplier);
+      editForm.setData({
+        business_name: supplier.business_name,
+        tax_id: supplier.tax_id_raw,
+        tax_condition: supplier.tax_condition,
+        address: supplier.address ?? '',
+        rubro: supplier.rubro ?? '',
+        bank_account: supplier.bank_account ?? '',
+        commercial_terms: supplier.commercial_terms ?? '',
+        is_active: supplier.is_active,
+      });
+      editForm.clearErrors();
+    },
+    [editForm],
+  );
 
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -257,7 +277,7 @@ export default function SuppliersIndex({
     });
   };
 
-  const handleToggleStatus = (supplier: Supplier) => {
+  const handleToggleStatus = useCallback((supplier: Supplier) => {
     router.patch(
       toggleStatus.url({ supplier: supplier.id }),
       {},
@@ -273,7 +293,7 @@ export default function SuppliersIndex({
         },
       },
     );
-  };
+  }, []);
 
   const handleDeleteConfirm = () => {
     if (!deletingSupplier) {
@@ -295,248 +315,109 @@ export default function SuppliersIndex({
     });
   };
 
+  const columns = useMemo(
+    () =>
+      createSupplierColumns({
+        onManageArticles: setManagingArticlesSupplier,
+        onEdit: handleOpenEdit,
+        onToggleStatus: handleToggleStatus,
+        onDelete: setDeletingSupplier,
+      }),
+    [handleOpenEdit, handleToggleStatus],
+  );
+
   return (
     <>
       <Head title="Proveedores" />
 
       <div className="flex h-full flex-1 flex-col gap-6 p-4 md:p-8">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <Heading
-            title="Proveedores"
-            description="Administrá el catálogo de proveedores, datos comerciales, CUIT y cuentas bancarias."
-          />
-        </div>
+        <Heading
+          title="Proveedores"
+          description="Administrá el catálogo de proveedores, datos comerciales, CUIT y cuentas bancarias."
+        />
 
-        {/* Toolbar & Filters */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-1 flex-wrap items-center gap-3">
-            {/* Search Input */}
-            <form
-              onSubmit={handleSearchSubmit}
-              className="relative max-w-sm min-w-[200px] flex-1"
-            >
-              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Buscar por razón social, CUIT o rubro..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9"
-              />
-            </form>
-
-            {/* Tax Condition Select */}
-            <Select
-              value={selectedTaxCondition}
-              onValueChange={handleTaxConditionFilterChange}
-            >
-              <SelectTrigger className="w-full sm:w-[220px]">
-                <SelectValue placeholder="Condición fiscal" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas las condiciones</SelectItem>
-                {taxConditions.map((condition) => (
-                  <SelectItem key={condition.value} value={condition.value}>
-                    {condition.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* Status Select */}
-            <Select
-              value={selectedStatus}
-              onValueChange={handleStatusFilterChange}
-            >
-              <SelectTrigger className="w-full sm:w-[150px]">
-                <SelectValue placeholder="Estado" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos los estados</SelectItem>
-                <SelectItem value="active">Activos</SelectItem>
-                <SelectItem value="inactive">Inactivos</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button onClick={handleOpenCreate} className="shrink-0">
-            <Plus className="mr-1.5 size-4" />
-            Nuevo Proveedor
-          </Button>
-        </div>
-
-        {/* Table */}
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <SortableTableHead
-                  column="business_name"
-                  currentColumn={sortColumn}
-                  currentDirection={sortDirection}
-                  onSort={handleSort}
-                  className="min-w-[220px]"
-                >
-                  Razón Social / Rubro
-                </SortableTableHead>
-                <SortableTableHead
-                  column="tax_id"
-                  currentColumn={sortColumn}
-                  currentDirection={sortDirection}
-                  onSort={handleSort}
-                  className="w-36"
-                >
-                  CUIT
-                </SortableTableHead>
-                <SortableTableHead
-                  column="tax_condition"
-                  currentColumn={sortColumn}
-                  currentDirection={sortDirection}
-                  onSort={handleSort}
-                  className="w-44"
-                >
-                  Condición Fiscal
-                </SortableTableHead>
-                <TableHead className="min-w-[200px]">
-                  Domicilio / Contacto
-                </TableHead>
-                <TableHead className="min-w-[180px]">
-                  Condiciones Comerciales
-                </TableHead>
-                <SortableTableHead
-                  column="is_active"
-                  currentColumn={sortColumn}
-                  currentDirection={sortDirection}
-                  onSort={handleSort}
-                  className="w-28"
-                >
-                  Estado
-                </SortableTableHead>
-                <TableHead className="w-36 text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sortedSuppliers.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={7}
-                    className="py-12 text-center text-muted-foreground"
+        <DataTable
+          tableId="purchasing.suppliers"
+          columns={columns}
+          data={suppliers.data}
+          getRowId={(supplier) => String(supplier.id)}
+          entityName="proveedores"
+          emptyMessage="No se encontraron proveedores registrados con los filtros aplicados."
+          isLoading={isTableLoading}
+          serverSorting={{
+            state: {
+              column: filters.sort,
+              direction: filters.direction,
+            },
+            onChange: handleServerSortChange,
+          }}
+          serverPagination={{
+            meta: suppliers,
+            onPageChange: (page) => navigateTable({ page }),
+            onPageSizeChange: (perPage) =>
+              navigateTable({ per_page: perPage, page: 1 }),
+          }}
+          toolbar={
+            <>
+              <div className="relative w-full max-w-sm min-w-[200px] flex-1">
+                <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Buscar por razón social, CUIT o rubro..."
+                  value={searchTerm}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  className="pr-8 pl-9"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => handleSearchChange('')}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
                   >
-                    No se encontraron proveedores registrados con los filtros
-                    aplicados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                sortedSuppliers.map((supplier) => (
-                  <TableRow key={supplier.id}>
-                    <TableCell className="font-medium">
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-foreground">
-                          {supplier.business_name}
-                        </span>
-                        {supplier.rubro && (
-                          <span className="text-xs text-muted-foreground">
-                            Rubro: {supplier.rubro}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <span className="font-mono text-sm font-medium">
-                        {supplier.tax_id}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="font-normal">
-                        {supplier.tax_condition_label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        {supplier.address && (
-                          <div className="flex items-center gap-1.5">
-                            <MapPin className="size-3 shrink-0" />
-                            <span className="max-w-[200px] truncate">
-                              {supplier.address}
-                            </span>
-                          </div>
-                        )}
-                        {supplier.bank_account && (
-                          <div className="flex items-center gap-1.5">
-                            <Landmark className="size-3 shrink-0" />
-                            <span className="max-w-[200px] truncate">
-                              {supplier.bank_account}
-                            </span>
-                          </div>
-                        )}
-                        {!supplier.address && !supplier.bank_account && '—'}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {supplier.commercial_terms ? (
-                        <div
-                          className="flex max-w-[220px] items-center gap-1 truncate text-xs text-muted-foreground"
-                          title={supplier.commercial_terms}
-                        >
-                          <FileText className="size-3 shrink-0 text-primary" />
-                          <span className="truncate">
-                            {supplier.commercial_terms}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={supplier.is_active ? 'default' : 'secondary'}
-                      >
-                        {supplier.is_active ? 'Activo' : 'Inactivo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setManagingArticlesSupplier(supplier)}
-                          aria-label={`Gestionar artículos de ${supplier.business_name}`}
-                          title="Artículos"
-                        >
-                          <Package className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleOpenEdit(supplier)}
-                          aria-label={`Editar ${supplier.business_name}`}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => handleToggleStatus(supplier)}
-                          aria-label={`Cambiar estado de ${supplier.business_name}`}
-                        >
-                          <Power className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeletingSupplier(supplier)}
-                          aria-label={`Eliminar ${supplier.business_name}`}
-                          className="text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <Select
+                value={selectedTaxCondition}
+                onValueChange={handleTaxConditionFilterChange}
+              >
+                <SelectTrigger className="w-full sm:w-[220px]">
+                  <SelectValue placeholder="Condición fiscal" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas las condiciones</SelectItem>
+                  {taxConditions.map((condition) => (
+                    <SelectItem key={condition.value} value={condition.value}>
+                      {condition.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={selectedStatus}
+                onValueChange={handleStatusFilterChange}
+              >
+                <SelectTrigger className="w-full sm:w-[150px]">
+                  <SelectValue placeholder="Estado" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los estados</SelectItem>
+                  <SelectItem value="active">Activos</SelectItem>
+                  <SelectItem value="inactive">Inactivos</SelectItem>
+                </SelectContent>
+              </Select>
+            </>
+          }
+          toolbarActions={
+            <Button onClick={handleOpenCreate} className="shrink-0">
+              <Plus className="mr-1.5 size-4" />
+              Nuevo Proveedor
+            </Button>
+          }
+        />
       </div>
 
       {/* DIALOG: Create Supplier */}
@@ -879,8 +760,9 @@ export default function SuppliersIndex({
       <ManageSupplierArticlesDialog
         supplier={
           managingArticlesSupplier
-            ? (suppliers.find((s) => s.id === managingArticlesSupplier.id) ??
-              managingArticlesSupplier)
+            ? (suppliers.data.find(
+                (s) => s.id === managingArticlesSupplier.id,
+              ) ?? managingArticlesSupplier)
             : null
         }
         open={managingArticlesSupplier !== null}

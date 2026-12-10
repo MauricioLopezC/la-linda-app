@@ -1,16 +1,15 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Pencil, Plus, Power, Search } from 'lucide-react';
-import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   store,
   toggleStatus,
   update,
 } from '@/actions/App/Http/Controllers/Pricing/VatRateController';
+import { DataTable } from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -22,17 +21,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import { index } from '@/routes/pricing/vat-rates';
 import type { BreadcrumbItem } from '@/types';
+import { createVatRateColumns } from './columns';
 
 type VatRate = App.Data.Pricing.VatRateData;
 type Props = { vatRates: VatRate[] };
@@ -42,15 +34,10 @@ type VatRateFormData = {
   is_active: boolean;
 };
 
-const formatPercentage = (percentage: number) =>
-  `${percentage.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} %`;
-
 export default function VatRatesIndex({ vatRates = [] }: Props) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingVatRate, setEditingVatRate] = useState<VatRate | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
 
   const createForm = useForm<VatRateFormData>({
     description: '',
@@ -63,18 +50,14 @@ export default function VatRatesIndex({ vatRates = [] }: Props) {
     is_active: true,
   });
 
-  const filteredVatRates = vatRates.filter((vatRate) =>
-    vatRate.description.toLowerCase().includes(searchTerm.trim().toLowerCase()),
-  );
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredVatRates.length / PAGE_SIZE),
-  );
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedVatRates = filteredVatRates.slice(
-    (safeCurrentPage - 1) * PAGE_SIZE,
-    safeCurrentPage * PAGE_SIZE,
+  const filteredVatRates = useMemo(
+    () =>
+      vatRates.filter((vatRate) =>
+        vatRate.description
+          .toLowerCase()
+          .includes(searchTerm.trim().toLowerCase()),
+      ),
+    [vatRates, searchTerm],
   );
 
   const openCreate = () => {
@@ -83,15 +66,19 @@ export default function VatRatesIndex({ vatRates = [] }: Props) {
     setIsCreateOpen(true);
   };
 
-  const openEdit = (vatRate: VatRate) => {
-    editForm.setData({
-      description: vatRate.description,
-      percentage: String(vatRate.percentage),
-      is_active: vatRate.is_active,
-    });
-    editForm.clearErrors();
-    setEditingVatRate(vatRate);
-  };
+  const openEdit = useCallback(
+    (vatRate: VatRate) => {
+      editForm.setData({
+        description: vatRate.description,
+        percentage: String(vatRate.percentage),
+        is_active: vatRate.is_active,
+      });
+      editForm.clearErrors();
+      setEditingVatRate(vatRate);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const submitCreate = (event: React.FormEvent) => {
     event.preventDefault();
@@ -122,7 +109,7 @@ export default function VatRatesIndex({ vatRates = [] }: Props) {
     });
   };
 
-  const toggle = (vatRate: VatRate) => {
+  const toggle = useCallback((vatRate: VatRate) => {
     router.patch(
       toggleStatus.url({ vat_rate: vatRate.id }),
       {},
@@ -134,7 +121,16 @@ export default function VatRatesIndex({ vatRates = [] }: Props) {
           toast.error(errors.vat_rate ?? 'No se pudo actualizar la alícuota'),
       },
     );
-  };
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createVatRateColumns({
+        onEdit: openEdit,
+        onToggleStatus: toggle,
+      }),
+    [openEdit, toggle],
+  );
 
   const formFields = (form: typeof createForm, prefix: 'create' | 'edit') => (
     <div className="grid gap-4 py-4">
@@ -186,91 +182,30 @@ export default function VatRatesIndex({ vatRates = [] }: Props) {
           title="Alícuotas de IVA"
           description="Administrá las alícuotas de IVA disponibles para las operaciones."
         />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar alícuota..."
-              value={searchTerm}
-              onChange={(event) => {
-                setSearchTerm(event.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-9"
-            />
-          </div>
-          <Button onClick={openCreate}>
-            <Plus className="mr-1.5 size-4" />
-            Nueva alícuota
-          </Button>
-        </div>
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Descripción</TableHead>
-                <TableHead>Porcentaje</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredVatRates.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={4}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron alícuotas registradas.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedVatRates.map((vatRate) => (
-                  <TableRow key={vatRate.id}>
-                    <TableCell className="font-medium">
-                      {vatRate.description}
-                    </TableCell>
-                    <TableCell>
-                      {formatPercentage(vatRate.percentage)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={vatRate.is_active ? 'default' : 'secondary'}
-                      >
-                        {vatRate.is_active ? 'Activa' : 'Inactiva'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEdit(vatRate)}
-                        aria-label={`Editar ${vatRate.description}`}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => toggle(vatRate)}
-                        aria-label={`Cambiar estado de ${vatRate.description}`}
-                      >
-                        <Power className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        <TablePagination
-          currentPage={safeCurrentPage}
-          totalPages={totalPages}
-          totalItems={filteredVatRates.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setCurrentPage}
+        <DataTable
+          tableId="pricing-vat-rates"
+          columns={columns}
+          data={filteredVatRates}
+          getRowId={(row) => String(row.id)}
           entityName="alícuotas de IVA"
+          emptyMessage="No se encontraron alícuotas registradas."
+          toolbar={
+            <div className="relative max-w-sm min-w-[220px] flex-1">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Buscar alícuota..."
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                className="pl-9"
+              />
+            </div>
+          }
+          toolbarActions={
+            <Button onClick={openCreate}>
+              <Plus className="mr-1.5 size-4" />
+              Nueva alícuota
+            </Button>
+          }
         />
       </div>
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

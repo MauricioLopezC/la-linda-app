@@ -393,8 +393,8 @@ test('index pages include supplier/article association data', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('catalog/articles/index')
-            ->has('articles.0.suppliers', 1)
-            ->where('articles.0.suppliers.0.supplier_article_code', 'IDX-CODE')
+            ->has('articles.data.0.suppliers', 1)
+            ->where('articles.data.0.suppliers.0.supplier_article_code', 'IDX-CODE')
             ->has('availableSuppliers')
         );
 
@@ -402,8 +402,8 @@ test('index pages include supplier/article association data', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('purchasing/suppliers/index')
-            ->has('suppliers.0.articles', 1)
-            ->where('suppliers.0.articles.0.supplier_article_code', 'IDX-CODE')
+            ->has('suppliers.data.0.articles', 1)
+            ->where('suppliers.data.0.articles.0.supplier_article_code', 'IDX-CODE')
             ->has('availableArticles')
         );
 });

@@ -1,16 +1,15 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Pencil, Plus, Power, Search } from 'lucide-react';
-import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   store,
   toggleStatus,
   update,
 } from '@/actions/App/Http/Controllers/Catalog/UnitOfMeasureController';
+import { DataTable } from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -22,17 +21,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import { index } from '@/routes/catalog/units-of-measure';
 import type { BreadcrumbItem } from '@/types';
+import { createUnitColumns } from './columns';
 
 type UnitOfMeasure = App.Data.Catalog.UnitOfMeasureData;
 type Props = { unitsOfMeasure: UnitOfMeasure[] };
@@ -47,8 +39,6 @@ export default function UnitsOfMeasureIndex({ unitsOfMeasure = [] }: Props) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingUnit, setEditingUnit] = useState<UnitOfMeasure | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
 
   const createForm = useForm<UnitFormData>({
     name: '',
@@ -64,17 +54,14 @@ export default function UnitsOfMeasureIndex({ unitsOfMeasure = [] }: Props) {
   });
 
   const normalizedSearch = searchTerm.trim().toLowerCase();
-  const filteredUnits = unitsOfMeasure.filter(
-    (unit) =>
-      unit.name.toLowerCase().includes(normalizedSearch) ||
-      unit.abbreviation.toLowerCase().includes(normalizedSearch),
-  );
-
-  const totalPages = Math.max(1, Math.ceil(filteredUnits.length / PAGE_SIZE));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedUnits = filteredUnits.slice(
-    (safeCurrentPage - 1) * PAGE_SIZE,
-    safeCurrentPage * PAGE_SIZE,
+  const filteredUnits = useMemo(
+    () =>
+      unitsOfMeasure.filter(
+        (unit) =>
+          unit.name.toLowerCase().includes(normalizedSearch) ||
+          unit.abbreviation.toLowerCase().includes(normalizedSearch),
+      ),
+    [unitsOfMeasure, normalizedSearch],
   );
 
   const openCreate = () => {
@@ -83,16 +70,20 @@ export default function UnitsOfMeasureIndex({ unitsOfMeasure = [] }: Props) {
     setIsCreateOpen(true);
   };
 
-  const openEdit = (unit: UnitOfMeasure) => {
-    editForm.setData({
-      name: unit.name,
-      abbreviation: unit.abbreviation,
-      allows_decimal_quantity: unit.allows_decimal_quantity,
-      is_active: unit.is_active,
-    });
-    editForm.clearErrors();
-    setEditingUnit(unit);
-  };
+  const openEdit = useCallback(
+    (unit: UnitOfMeasure) => {
+      editForm.setData({
+        name: unit.name,
+        abbreviation: unit.abbreviation,
+        allows_decimal_quantity: unit.allows_decimal_quantity,
+        is_active: unit.is_active,
+      });
+      editForm.clearErrors();
+      setEditingUnit(unit);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const submitCreate = (event: React.FormEvent) => {
     event.preventDefault();
@@ -123,7 +114,7 @@ export default function UnitsOfMeasureIndex({ unitsOfMeasure = [] }: Props) {
     });
   };
 
-  const toggle = (unit: UnitOfMeasure) => {
+  const toggle = useCallback((unit: UnitOfMeasure) => {
     router.patch(
       toggleStatus.url({ unit_of_measure: unit.id }),
       {},
@@ -137,7 +128,16 @@ export default function UnitsOfMeasureIndex({ unitsOfMeasure = [] }: Props) {
           ),
       },
     );
-  };
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createUnitColumns({
+        onEdit: openEdit,
+        onToggleStatus: toggle,
+      }),
+    [openEdit, toggle],
+  );
 
   const formFields = (form: typeof createForm, prefix: 'create' | 'edit') => (
     <div className="grid gap-4 py-4">
@@ -202,99 +202,30 @@ export default function UnitsOfMeasureIndex({ unitsOfMeasure = [] }: Props) {
           title="Unidades de medida"
           description="Administrá los nombres y abreviaturas usados en el catálogo."
         />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por nombre o abreviatura..."
-              value={searchTerm}
-              onChange={(event) => {
-                setSearchTerm(event.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-9"
-            />
-          </div>
-          <Button onClick={openCreate}>
-            <Plus className="mr-1.5 size-4" />
-            Nueva unidad
-          </Button>
-        </div>
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nombre</TableHead>
-                <TableHead>Abreviatura</TableHead>
-                <TableHead>Decimales</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredUnits.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron unidades de medida registradas.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedUnits.map((unit) => (
-                  <TableRow key={unit.id}>
-                    <TableCell className="font-medium">{unit.name}</TableCell>
-                    <TableCell>
-                      <span className="rounded bg-muted px-2 py-1 font-mono text-sm">
-                        {unit.abbreviation}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          unit.allows_decimal_quantity ? 'default' : 'secondary'
-                        }
-                      >
-                        {unit.allows_decimal_quantity ? 'Sí' : 'No'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={unit.is_active ? 'default' : 'secondary'}>
-                        {unit.is_active ? 'Activa' : 'Inactiva'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEdit(unit)}
-                        aria-label={`Editar ${unit.name}`}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => toggle(unit)}
-                        aria-label={`Cambiar estado de ${unit.name}`}
-                      >
-                        <Power className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        <TablePagination
-          currentPage={safeCurrentPage}
-          totalPages={totalPages}
-          totalItems={filteredUnits.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setCurrentPage}
+        <DataTable
+          tableId="catalog-units-of-measure"
+          columns={columns}
+          data={filteredUnits}
+          getRowId={(row) => String(row.id)}
           entityName="unidades de medida"
+          emptyMessage="No se encontraron unidades de medida registradas."
+          toolbar={
+            <div className="relative max-w-sm min-w-[220px] flex-1">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Buscar por nombre o abreviatura..."
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                className="pl-9"
+              />
+            </div>
+          }
+          toolbarActions={
+            <Button onClick={openCreate}>
+              <Plus className="mr-1.5 size-4" />
+              Nueva unidad
+            </Button>
+          }
         />
       </div>
       <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>

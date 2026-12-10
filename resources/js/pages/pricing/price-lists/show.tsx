@@ -1,7 +1,9 @@
 import { Head, router } from '@inertiajs/react';
-import { FilterX, Save, Search, Trash2, Undo2 } from 'lucide-react';
+import { FilterX, Save, Search, Undo2 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,61 +17,30 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from '@/components/ui/pagination';
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import { index, show } from '@/routes/pricing/price-lists';
 import { destroy, store } from '@/routes/pricing/price-lists/items';
 import type { BreadcrumbItem } from '@/types';
+import { createPriceListArticleColumns } from './show-columns';
 
 type PriceList = App.Data.Pricing.PriceListData;
 type PriceListArticle = App.Data.Pricing.PriceListArticleData;
 
-/**
- * Shape of a `spatie/laravel-data` `PaginatedDataCollection`, which wraps
- * `Illuminate\Pagination\LengthAwarePaginator::toArray()` verbatim: flat pagination fields
- * alongside `data`, not nested under a `meta` key.
- */
-type PriceListArticlePage = {
-  data: PriceListArticle[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-  from: number | null;
-  to: number | null;
-  links: { url: string | null; label: string; active: boolean }[];
-};
-
 type Props = {
   priceList: PriceList;
-  articles: PriceListArticlePage;
+  articles: ServerPaginatedData<PriceListArticle>;
   categories: App.Data.Catalog.CategoryData[];
   filters: {
     search?: string | null;
     category_id?: number | null;
     price_status?: string | null;
+    per_page?: number;
   };
 };
 
@@ -122,8 +93,27 @@ export default function PriceListShow({
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [rowErrors, setRowErrors] = useState<Record<number, string>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [isTableLoading, setIsTableLoading] = useState(false);
   const [removingArticle, setRemovingArticle] =
     useState<PriceListArticle | null>(null);
+
+  const handleDraftChange = useCallback((articleId: number, value: string) => {
+    setDrafts((current) => ({
+      ...current,
+      [articleId]: value,
+    }));
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createPriceListArticleColumns({
+        drafts,
+        rowErrors,
+        onDraftChange: handleDraftChange,
+        onRemovePrice: setRemovingArticle,
+      }),
+    [drafts, rowErrors, handleDraftChange],
+  );
 
   const dirtyArticles = useMemo(
     () =>
@@ -140,14 +130,17 @@ export default function PriceListShow({
       search?: string;
       category_id?: string;
       price_status?: string;
+      page?: number;
+      per_page?: number;
     }) => {
       const current = {
         search: newFilters.search ?? searchTerm,
         category_id: newFilters.category_id ?? selectedCategory,
         price_status: newFilters.price_status ?? selectedPriceStatus,
+        per_page: newFilters.per_page ?? filters.per_page ?? articles.per_page,
       };
 
-      const query: Record<string, string> = {};
+      const query: Record<string, string | number> = {};
 
       if (current.search.trim()) {
         query.search = current.search.trim();
@@ -161,13 +154,35 @@ export default function PriceListShow({
         query.price_status = current.price_status;
       }
 
+      if (current.per_page && current.per_page !== 25) {
+        query.per_page = current.per_page;
+      }
+
+      if (newFilters.page && newFilters.page > 1) {
+        query.page = newFilters.page;
+      }
+
       router.get(
         show.url({ price_list: priceList.id }, { query }),
         {},
-        { preserveState: true, preserveScroll: true, replace: true },
+        {
+          preserveState: true,
+          preserveScroll: true,
+          replace: true,
+          only: ['articles', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
+        },
       );
     },
-    [searchTerm, selectedCategory, selectedPriceStatus, priceList.id],
+    [
+      searchTerm,
+      selectedCategory,
+      selectedPriceStatus,
+      priceList.id,
+      filters.per_page,
+      articles.per_page,
+    ],
   );
 
   const clearFilters = () => {
@@ -175,22 +190,22 @@ export default function PriceListShow({
     setSelectedCategory('all');
     setSelectedPriceStatus('all');
 
-    router.get(
-      show.url({ price_list: priceList.id }),
-      {},
-      { preserveState: true, preserveScroll: true, replace: true },
-    );
-  };
-
-  const goToPage = (url: string | null) => {
-    if (!url) {
-      return;
-    }
+    const perPage = filters.per_page ?? articles.per_page;
 
     router.get(
-      url,
+      show.url(
+        { price_list: priceList.id },
+        { query: perPage !== 25 ? { per_page: perPage } : {} },
+      ),
       {},
-      { preserveState: true, preserveScroll: true, replace: true },
+      {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+        only: ['articles', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
     );
   };
 
@@ -438,172 +453,20 @@ export default function PriceListShow({
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Código</TableHead>
-                <TableHead>Descripción</TableHead>
-                <TableHead>Categoría</TableHead>
-                <TableHead>Unidad</TableHead>
-                <TableHead className="w-44">Precio de venta</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {articles.data.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron artículos con los filtros aplicados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                articles.data.map((article) => {
-                  const draft = drafts[article.id];
-                  const value = draft ?? article.price ?? '';
-                  const error = rowErrors[article.id];
-
-                  return (
-                    <TableRow key={article.id}>
-                      <TableCell className="font-mono text-xs">
-                        {article.internal_code}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        <div className="flex flex-col gap-1">
-                          <span>{article.description}</span>
-                          {!article.is_active && (
-                            <Badge
-                              variant="secondary"
-                              className="w-fit text-xs"
-                            >
-                              Artículo inactivo
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>{article.category_name}</TableCell>
-                      <TableCell>{article.unit_of_measure_name}</TableCell>
-                      <TableCell>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          inputMode="decimal"
-                          placeholder="Sin precio"
-                          value={value}
-                          disabled={!article.is_active}
-                          aria-invalid={error ? true : undefined}
-                          aria-label={`Precio de ${article.description}`}
-                          onChange={(event) =>
-                            setDrafts((current) => ({
-                              ...current,
-                              [article.id]: event.target.value,
-                            }))
-                          }
-                        />
-                        {error && (
-                          <p className="mt-1 text-xs text-destructive">
-                            {error}
-                          </p>
-                        )}
-                        {!article.is_active && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            Precio histórico: el artículo está inactivo y solo
-                            se puede quitar.
-                          </p>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={!article.has_price}
-                          onClick={() => setRemovingArticle(article)}
-                          aria-label={`Quitar precio de ${article.description}`}
-                          className="text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        {articles.last_page > 1 && (
-          <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              Mostrando {articles.from ?? 0}–{articles.to ?? 0} de{' '}
-              {articles.total} artículos
-            </p>
-            <Pagination className="mx-0 w-auto">
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href={articles.links[0]?.url ?? '#'}
-                    aria-disabled={!articles.links[0]?.url}
-                    className={
-                      !articles.links[0]?.url
-                        ? 'pointer-events-none opacity-50'
-                        : undefined
-                    }
-                    onClick={(event) => {
-                      event.preventDefault();
-                      goToPage(articles.links[0]?.url ?? null);
-                    }}
-                  />
-                </PaginationItem>
-
-                {articles.links.slice(1, -1).map((link, position) =>
-                  link.url === null ? (
-                    <PaginationItem key={`ellipsis-${position}`}>
-                      <PaginationEllipsis />
-                    </PaginationItem>
-                  ) : (
-                    <PaginationItem key={link.label}>
-                      <PaginationLink
-                        href={link.url}
-                        isActive={link.active}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          goToPage(link.url);
-                        }}
-                      >
-                        {link.label}
-                      </PaginationLink>
-                    </PaginationItem>
-                  ),
-                )}
-
-                <PaginationItem>
-                  <PaginationNext
-                    href={articles.links[articles.links.length - 1]?.url ?? '#'}
-                    aria-disabled={
-                      !articles.links[articles.links.length - 1]?.url
-                    }
-                    className={
-                      !articles.links[articles.links.length - 1]?.url
-                        ? 'pointer-events-none opacity-50'
-                        : undefined
-                    }
-                    onClick={(event) => {
-                      event.preventDefault();
-                      goToPage(
-                        articles.links[articles.links.length - 1]?.url ?? null,
-                      );
-                    }}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          </div>
-        )}
+        <DataTable
+          tableId="pricing-price-list-articles"
+          columns={columns}
+          data={articles.data}
+          getRowId={(row) => String(row.id)}
+          entityName="artículos"
+          emptyMessage="No se encontraron artículos con los filtros aplicados."
+          isLoading={isTableLoading}
+          serverPagination={{
+            meta: articles,
+            onPageChange: (page) => applyFilters({ page }),
+            onPageSizeChange: (per_page) => applyFilters({ per_page, page: 1 }),
+          }}
+        />
       </div>
 
       <Dialog

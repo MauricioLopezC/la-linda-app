@@ -1,20 +1,11 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import {
-  Check,
-  Copy,
-  KeyRound,
-  Pencil,
-  Plus,
-  Power,
-  Search,
-  ShieldAlert,
-} from 'lucide-react';
-import { useState } from 'react';
+import { Check, Copy, KeyRound, Plus, Search, ShieldAlert } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -33,16 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import type { BreadcrumbItem } from '@/types';
+import { createUserColumns } from './columns';
 
 type UserItem = App.Data.Security.UserData;
 type BranchItem = App.Data.Organization.BranchData;
@@ -52,31 +36,17 @@ type RoleOption = {
   label: string;
 };
 
-type PaginationLink = {
-  url: string | null;
-  label: string;
-  active: boolean;
-};
-
-type PaginatedUsers = {
-  data: UserItem[];
-  links: PaginationLink[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  from: number | null;
-  to: number | null;
-  total: number;
-};
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100] as const;
 
 type Props = {
-  users: PaginatedUsers;
+  users: ServerPaginatedData<UserItem>;
   branches: BranchItem[];
   roles: RoleOption[];
   filters: {
     search: string;
     role: string;
     status: string;
+    per_page?: number;
   };
 };
 
@@ -92,6 +62,9 @@ export default function UsersIndex({
   const [searchTerm, setSearchTerm] = useState(filters.search ?? '');
   const [selectedRole, setSelectedRole] = useState(filters.role ?? 'all');
   const [selectedStatus, setSelectedStatus] = useState(filters.status ?? 'all');
+  const [isTableLoading, setIsTableLoading] = useState(false);
+
+  const currentPerPage = filters.per_page ?? users.per_page;
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
@@ -128,17 +101,26 @@ export default function UsersIndex({
     newSearch: string,
     newRole: string,
     newStatus: string,
+    page?: number,
+    perPage?: number,
   ) => {
+    const resolvedPerPage = perPage ?? currentPerPage;
+
     router.get(
       '/settings/users',
       {
         search: newSearch || undefined,
         role: newRole !== 'all' ? newRole : undefined,
         status: newStatus !== 'all' ? newStatus : undefined,
+        per_page: resolvedPerPage !== 15 ? resolvedPerPage : undefined,
+        page: page && page > 1 ? page : undefined,
       },
       {
         preserveState: true,
         preserveScroll: true,
+        only: ['users', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
       },
     );
   };
@@ -181,16 +163,20 @@ export default function UsersIndex({
     });
   };
 
-  const handleOpenEdit = (user: UserItem) => {
-    setEditingUser(user);
-    editForm.setData({
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      branch_id: user.branch_id ? String(user.branch_id) : '',
-    });
-    editForm.clearErrors();
-  };
+  const handleOpenEdit = useCallback(
+    (user: UserItem) => {
+      setEditingUser(user);
+      editForm.setData({
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        branch_id: user.branch_id ? String(user.branch_id) : '',
+      });
+      editForm.clearErrors();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,11 +223,25 @@ export default function UsersIndex({
     );
   };
 
-  const handleOpenReset = (user: UserItem) => {
-    setResettingUser(user);
-    resetForm.reset();
-    resetForm.clearErrors();
-  };
+  const handleOpenReset = useCallback(
+    (user: UserItem) => {
+      setResettingUser(user);
+      resetForm.reset();
+      resetForm.clearErrors();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const columns = useMemo(
+    () =>
+      createUserColumns({
+        onEdit: handleOpenEdit,
+        onResetPassword: handleOpenReset,
+        onToggleActive: setTogglingUser,
+      }),
+    [handleOpenEdit, handleOpenReset],
+  );
 
   const handleResetSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -288,178 +288,75 @@ export default function UsersIndex({
           </Button>
         </div>
 
-        {/* Barra de Filtros */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <form
-            onSubmit={handleSearchSubmit}
-            className="relative max-w-sm flex-1"
-          >
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por nombre o correo..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9"
-            />
-          </form>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={selectedRole} onValueChange={handleRoleChange}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="Rol" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos los roles</SelectItem>
-                {roles.map((r) => (
-                  <SelectItem key={r.value} value={r.value}>
-                    {r.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedStatus} onValueChange={handleStatusChange}>
-              <SelectTrigger className="w-[150px]">
-                <SelectValue placeholder="Estado" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos los estados</SelectItem>
-                <SelectItem value="active">Activos</SelectItem>
-                <SelectItem value="inactive">Inactivos</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
         {/* Tabla de Usuarios */}
-        <div className="rounded-md border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nombre</TableHead>
-                <TableHead>Correo electrónico</TableHead>
-                <TableHead>Rol asignado</TableHead>
-                <TableHead>Sucursal</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {users.data.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="h-24 text-center text-muted-foreground"
-                  >
-                    No se encontraron usuarios que coincidan con los filtros.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                users.data.map((user) => (
-                  <TableRow key={user.id}>
-                    <TableCell className="font-medium">{user.name}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {user.email}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="font-normal">
-                        {user.role_label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      {user.branch_name ? (
-                        <span>{user.branch_name}</span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground italic">
-                          Sin asignar
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={user.is_active ? 'default' : 'secondary'}
-                        className={
-                          user.is_active
-                            ? 'bg-emerald-600/15 text-emerald-700 hover:bg-emerald-600/25 dark:text-emerald-400'
-                            : 'bg-muted text-muted-foreground'
-                        }
-                      >
-                        {user.is_active ? 'Activo' : 'Inactivo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Editar usuario"
-                          onClick={() => handleOpenEdit(user)}
-                        >
-                          <Pencil className="size-4" />
-                          <span className="sr-only">Editar</span>
-                        </Button>
-
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Restablecer contraseña"
-                          onClick={() => handleOpenReset(user)}
-                        >
-                          <KeyRound className="size-4 text-amber-600 dark:text-amber-400" />
-                          <span className="sr-only">
-                            Restablecer contraseña
-                          </span>
-                        </Button>
-
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title={
-                            user.is_active
-                              ? 'Desactivar usuario'
-                              : 'Activar usuario'
-                          }
-                          onClick={() => setTogglingUser(user)}
-                          className={
-                            user.is_active
-                              ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-                              : 'text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400'
-                          }
-                        >
-                          <Power className="size-4" />
-                          <span className="sr-only">
-                            {user.is_active ? 'Desactivar' : 'Activar'}
-                          </span>
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        {/* Paginación */}
-        <TablePagination
-          currentPage={users.current_page}
-          totalPages={users.last_page}
-          totalItems={users.total}
-          pageSize={users.per_page ?? 15}
-          onPageChange={(page) => {
-            router.get(
-              '/settings/users',
-              {
-                search: filters.search || undefined,
-                role: filters.role !== 'all' ? filters.role : undefined,
-                status: filters.status !== 'all' ? filters.status : undefined,
-                page,
-              },
-              { preserveState: true, preserveScroll: true },
-            );
-          }}
+        <DataTable
+          tableId="settings-users"
+          columns={columns}
+          data={users.data}
+          getRowId={(row) => String(row.id)}
           entityName="usuarios"
-          className="mt-4"
+          emptyMessage="No se encontraron usuarios que coincidan con los filtros."
+          isLoading={isTableLoading}
+          toolbar={
+            <>
+              <form
+                onSubmit={handleSearchSubmit}
+                className="relative max-w-sm min-w-[220px] flex-1"
+              >
+                <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Buscar por nombre o correo..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-9"
+                />
+              </form>
+
+              <Select value={selectedRole} onValueChange={handleRoleChange}>
+                <SelectTrigger className="w-[180px]">
+                  <SelectValue placeholder="Rol" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los roles</SelectItem>
+                  {roles.map((r) => (
+                    <SelectItem key={r.value} value={r.value}>
+                      {r.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select value={selectedStatus} onValueChange={handleStatusChange}>
+                <SelectTrigger className="w-[150px]">
+                  <SelectValue placeholder="Estado" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los estados</SelectItem>
+                  <SelectItem value="active">Activos</SelectItem>
+                  <SelectItem value="inactive">Inactivos</SelectItem>
+                </SelectContent>
+              </Select>
+            </>
+          }
+          serverPagination={{
+            meta: users,
+            pageSizeOptions: PAGE_SIZE_OPTIONS,
+            onPageChange: (page) =>
+              applyFilters(
+                filters.search ?? '',
+                filters.role ?? 'all',
+                filters.status ?? 'all',
+                page,
+              ),
+            onPageSizeChange: (perPage) =>
+              applyFilters(
+                filters.search ?? '',
+                filters.role ?? 'all',
+                filters.status ?? 'all',
+                1,
+                perPage,
+              ),
+          }}
         />
       </div>
 
