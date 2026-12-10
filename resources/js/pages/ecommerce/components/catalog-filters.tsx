@@ -17,6 +17,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Separator } from '@/components/ui/separator';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
 
 export type CatalogFiltersState = {
   search: string;
@@ -33,12 +42,9 @@ export type CatalogFiltersProps = {
   activeCategory?: App.Data.Catalog.CategoryData | null;
   activeBrand?: App.Data.Catalog.BrandData | null;
   filters: CatalogFiltersState;
-  totalArticles: number;
   onApplyFilters: (newFilters: Partial<CatalogFiltersState>) => void;
   onResetFilters: () => void;
 };
-
-const numberFormatter = new Intl.NumberFormat('es-AR');
 
 const SORT_LABELS: Record<string, string> = {
   relevance: 'Más relevantes',
@@ -48,18 +54,32 @@ const SORT_LABELS: Record<string, string> = {
   name_desc: 'Nombre (Z – A)',
 };
 
+function countSidebarFilters(filters: CatalogFiltersState): number {
+  let count = 0;
+
+  if (filters.category_id && filters.category_id !== 'all') {
+    count += 1;
+  }
+
+  if (filters.brand_id && filters.brand_id !== 'all') {
+    count += 1;
+  }
+
+  if (filters.min_price?.trim() || filters.max_price?.trim()) {
+    count += 1;
+  }
+
+  return count;
+}
+
 function SearchBarForm({
   search,
   onSearch,
   onClear,
-  onReset,
-  isFiltered,
 }: {
   search: string;
   onSearch: (search: string) => void;
   onClear: () => void;
-  onReset: () => void;
-  isFiltered: boolean;
 }) {
   const [localSearch, setLocalSearch] = useState(search);
 
@@ -76,45 +96,32 @@ function SearchBarForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-2 sm:flex-row sm:items-center"
+      className="flex min-w-0 flex-1 items-center gap-2"
     >
-      <div className="relative flex-1">
-        <Search className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <div className="relative min-w-0 flex-1">
+        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="text"
-          placeholder="Buscar artículos por descripción (ej. leche, arroz, fideos)..."
+          placeholder="Buscar artículos (ej. leche, arroz, fideos)..."
           value={localSearch}
           onChange={(e) => setLocalSearch(e.target.value)}
-          className="pr-9 pl-10"
+          className="h-9 bg-card pr-8 pl-9 text-sm"
         />
         {localSearch && (
           <button
             type="button"
             onClick={handleClear}
             aria-label="Limpiar búsqueda"
-            className="absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
           >
             <X className="size-4" />
           </button>
         )}
       </div>
-      <div className="flex gap-2">
-        <Button type="submit" className="gap-2">
-          <Search className="size-4" />
-          Buscar
-        </Button>
-        {isFiltered && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onReset}
-            className="gap-2"
-          >
-            <FilterX className="size-4" />
-            Limpiar filtros
-          </Button>
-        )}
-      </div>
+      <Button type="submit" size="sm" className="h-9 shrink-0 gap-1.5 px-3.5">
+        <Search className="size-3.5" />
+        <span className="hidden sm:inline">Buscar</span>
+      </Button>
     </form>
   );
 }
@@ -154,62 +161,63 @@ function PriceRangeForm({
   const displayedError = clientError || error;
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs font-medium text-muted-foreground">
-          Precio:
-        </span>
-        <div className="flex flex-wrap items-center gap-1">
-          <div className="relative w-24 sm:w-28">
-            <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
-              $
-            </span>
-            <Input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              placeholder="Mín"
-              value={localMin}
-              onChange={(e) => {
-                setLocalMin(e.target.value);
-                setClientError(null);
-              }}
-              className={`h-8 [appearance:textfield] pr-2 pl-5 text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${displayedError ? 'border-destructive' : ''}`}
-            />
-          </div>
-          <span className="text-xs text-muted-foreground">–</span>
-          <div className="relative w-24 sm:w-28">
-            <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-muted-foreground">
-              $
-            </span>
-            <Input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="any"
-              placeholder="Máx"
-              value={localMax}
-              onChange={(e) => {
-                setLocalMax(e.target.value);
-                setClientError(null);
-              }}
-              className={`h-8 [appearance:textfield] pr-2 pl-5 text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${displayedError ? 'border-destructive' : ''}`}
-            />
-          </div>
-          <Button
-            type="submit"
-            variant="secondary"
-            size="sm"
-            className="h-8 px-2.5 text-xs"
-            title="Aplicar rango de precio"
-          >
-            Aplicar
-          </Button>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-2">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="relative">
+          <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
+            $
+          </span>
+          <Input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            placeholder="Mín"
+            aria-label="Precio mínimo"
+            value={localMin}
+            onChange={(e) => {
+              setLocalMin(e.target.value);
+              setClientError(null);
+            }}
+            className={cn(
+              'h-8 [appearance:textfield] pr-2 pl-6 text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+              displayedError && 'border-destructive',
+            )}
+          />
+        </div>
+        <div className="relative">
+          <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
+            $
+          </span>
+          <Input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            placeholder="Máx"
+            aria-label="Precio máximo"
+            value={localMax}
+            onChange={(e) => {
+              setLocalMax(e.target.value);
+              setClientError(null);
+            }}
+            className={cn(
+              'h-8 [appearance:textfield] pr-2 pl-6 text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+              displayedError && 'border-destructive',
+            )}
+          />
         </div>
       </div>
+      <Button
+        type="submit"
+        variant="secondary"
+        size="sm"
+        className="h-8 w-full text-xs font-medium"
+      >
+        Aplicar precio
+      </Button>
       {displayedError && (
-        <p className="text-[11px] font-medium text-destructive">
+        <p className="text-[11px] leading-tight font-medium text-destructive">
           {displayedError}
         </p>
       )}
@@ -217,20 +225,190 @@ function PriceRangeForm({
   );
 }
 
-export function CatalogFilters({
+export function CatalogFiltersSidebar({
   categories,
   brands,
   activeCategory: activeCategoryProp,
   activeBrand: activeBrandProp,
   filters,
-  totalArticles,
   onApplyFilters,
   onResetFilters,
-}: CatalogFiltersProps) {
+  onAfterSelect,
+}: CatalogFiltersProps & { onAfterSelect?: () => void }) {
   const { errors } = usePage<{ errors?: Record<string, string> }>().props;
   const priceError = errors?.max_price || errors?.min_price;
 
-  // Active filter checks based on ID/value presence, independent of options list
+  const sidebarFilterCount = countSidebarFilters(filters);
+
+  const activeCategory =
+    categories.find((c) => String(c.id) === filters.category_id) ??
+    activeCategoryProp;
+
+  const activeBrand =
+    brands.find((b) => String(b.id) === filters.brand_id) ?? activeBrandProp;
+
+  const isAllCategories = !filters.category_id || filters.category_id === 'all';
+
+  const handleCategoryClick = (categoryId: string) => {
+    onApplyFilters({ category_id: categoryId });
+    onAfterSelect?.();
+  };
+
+  const handleBrandChange = (brandId: string) => {
+    onApplyFilters({ brand_id: brandId });
+    onAfterSelect?.();
+  };
+
+  const handleApplyPrice = (min_price: string, max_price: string) => {
+    onApplyFilters({ min_price, max_price });
+    onAfterSelect?.();
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Sidebar Header */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+          <SlidersHorizontal className="size-3.5" />
+          Filtros
+        </span>
+        {sidebarFilterCount > 0 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              onResetFilters();
+              onAfterSelect?.();
+            }}
+            className="h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <FilterX className="size-3" />
+            Limpiar
+          </Button>
+        )}
+      </div>
+
+      {/* Categories List */}
+      {categories.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+            Categorías
+          </h2>
+          <nav
+            aria-label="Categorías de productos"
+            className="flex flex-col gap-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => handleCategoryClick('all')}
+              className={cn(
+                'flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors',
+                isAllCategories
+                  ? 'bg-primary/10 font-semibold text-primary'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+              )}
+            >
+              <span className="truncate">Todas las categorías</span>
+            </button>
+
+            {categories.map((category) => {
+              const isActive = filters.category_id === String(category.id);
+
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  title={category.name}
+                  onClick={() => handleCategoryClick(String(category.id))}
+                  className={cn(
+                    'flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors',
+                    isActive
+                      ? 'bg-primary/10 font-semibold text-primary'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                  )}
+                >
+                  <span className="truncate">{category.name}</span>
+                </button>
+              );
+            })}
+
+            {activeCategory &&
+              !categories.some((c) => c.id === activeCategory.id) && (
+                <button
+                  key={activeCategory.id}
+                  type="button"
+                  title={activeCategory.name}
+                  onClick={() => handleCategoryClick(String(activeCategory.id))}
+                  className="flex w-full items-center rounded-lg bg-primary/10 px-2.5 py-1.5 text-left text-sm font-semibold text-primary transition-colors"
+                >
+                  <span className="truncate">{activeCategory.name}</span>
+                </button>
+              )}
+          </nav>
+        </div>
+      )}
+
+      <Separator />
+
+      {/* Brand Selector */}
+      <div className="flex flex-col gap-2">
+        <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+          Marca
+        </h2>
+        <Select
+          value={filters.brand_id || 'all'}
+          onValueChange={handleBrandChange}
+        >
+          <SelectTrigger className="h-9 w-full text-xs">
+            <SelectValue placeholder="Todas las marcas" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todas las marcas</SelectItem>
+            {activeBrand && !brands.some((b) => b.id === activeBrand.id) && (
+              <SelectItem key={activeBrand.id} value={String(activeBrand.id)}>
+                {activeBrand.name}
+              </SelectItem>
+            )}
+            {brands.map((brand) => (
+              <SelectItem key={brand.id} value={String(brand.id)}>
+                {brand.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Separator />
+
+      {/* Price Range */}
+      <div className="flex flex-col gap-2">
+        <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+          Precio
+        </h2>
+        <PriceRangeForm
+          key={`${filters.min_price}_${filters.max_price}`}
+          minPrice={filters.min_price || ''}
+          maxPrice={filters.max_price || ''}
+          error={priceError}
+          onApplyPrice={handleApplyPrice}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function CatalogToolbar({
+  categories,
+  brands,
+  activeCategory: activeCategoryProp,
+  activeBrand: activeBrandProp,
+  filters,
+  onApplyFilters,
+  onResetFilters,
+}: CatalogFiltersProps) {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
   const hasSearch = Boolean(filters.search?.trim());
   const hasCategory = Boolean(
     filters.category_id && filters.category_id !== 'all',
@@ -248,150 +426,80 @@ export function CatalogFilters({
     hasMaxPrice ||
     hasCustomSort;
 
-  // Resolve active category label for chip (from options, activeCategoryProp, or fallback)
+  const sidebarFilterCount = countSidebarFilters(filters);
+
   const activeCategory =
     categories.find((c) => String(c.id) === filters.category_id) ??
     activeCategoryProp;
   const categoryLabel =
     activeCategory?.name ?? `Categoría #${filters.category_id}`;
 
-  // Resolve active brand label for chip (from options, activeBrandProp, or fallback)
   const activeBrand =
     brands.find((b) => String(b.id) === filters.brand_id) ?? activeBrandProp;
   const brandLabel = activeBrand?.name ?? `Marca #${filters.brand_id}`;
 
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 shadow-xs">
-      {/* Search Bar Form */}
-      <SearchBarForm
-        key={filters.search}
-        search={filters.search || ''}
-        onSearch={(search) => onApplyFilters({ search })}
-        onClear={() => onApplyFilters({ search: '' })}
-        onReset={onResetFilters}
-        isFiltered={isFiltered}
-      />
-
-      {/* Categories Pill Navigation */}
-      {categories.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
-          <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-            Categorías:
-          </span>
-          <div className="flex [scrollbar-width:none] flex-nowrap gap-1.5 overflow-x-auto pb-1 md:flex-wrap md:overflow-x-visible [&::-webkit-scrollbar]:hidden">
-            <Button
-              type="button"
-              size="sm"
-              variant={
-                !filters.category_id || filters.category_id === 'all'
-                  ? 'default'
-                  : 'outline'
-              }
-              onClick={() => onApplyFilters({ category_id: 'all' })}
-              className="h-8 shrink-0 rounded-full text-xs font-medium"
-            >
-              Todas las categorías
-            </Button>
-            {categories.map((category) => (
+    <div className="flex flex-col gap-3">
+      {/* Search + Mobile Filter Trigger + Sort */}
+      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+        {/* Mobile/Tablet Filters Drawer Trigger */}
+        <div className="lg:hidden">
+          <Sheet open={mobileFiltersOpen} onOpenChange={setMobileFiltersOpen}>
+            <SheetTrigger asChild>
               <Button
-                key={category.id}
                 type="button"
+                variant="outline"
                 size="sm"
-                title={category.name}
-                variant={
-                  filters.category_id === String(category.id)
-                    ? 'default'
-                    : 'outline'
-                }
-                onClick={() =>
-                  onApplyFilters({ category_id: String(category.id) })
-                }
-                className="h-8 shrink-0 rounded-full text-xs font-medium"
+                className="h-9 gap-1.5 bg-card px-3"
               >
-                <span className="max-w-[220px] truncate">{category.name}</span>
+                <SlidersHorizontal className="size-3.5" />
+                <span>Filtros</span>
+                {sidebarFilterCount > 0 && (
+                  <Badge className="ml-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px]">
+                    {sidebarFilterCount}
+                  </Badge>
+                )}
               </Button>
-            ))}
-            {/* Show active subcategory pill if not in root categories */}
-            {activeCategory &&
-              !categories.some((c) => c.id === activeCategory.id) && (
-                <Button
-                  key={activeCategory.id}
-                  type="button"
-                  size="sm"
-                  title={activeCategory.name}
-                  variant="default"
-                  onClick={() =>
-                    onApplyFilters({ category_id: String(activeCategory.id) })
-                  }
-                  className="h-8 shrink-0 rounded-full text-xs font-medium"
-                >
-                  <span className="max-w-[220px] truncate">
-                    {activeCategory.name}
-                  </span>
-                </Button>
-              )}
-          </div>
-        </div>
-      )}
-
-      {/* Advanced Filters: Brand, Price Range, and Sort Controls */}
-      <div className="flex flex-col gap-3 border-t border-border/60 pt-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Brand Selector */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              Marca:
-            </span>
-            <Select
-              value={filters.brand_id || 'all'}
-              onValueChange={(val) => onApplyFilters({ brand_id: val })}
+            </SheetTrigger>
+            <SheetContent
+              side="left"
+              className="w-72 overflow-y-auto px-5 py-6"
             >
-              <SelectTrigger className="h-8 w-[160px] text-xs">
-                <SelectValue placeholder="Todas las marcas" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas las marcas</SelectItem>
-                {activeBrand &&
-                  !brands.some((b) => b.id === activeBrand.id) && (
-                    <SelectItem
-                      key={activeBrand.id}
-                      value={String(activeBrand.id)}
-                    >
-                      {activeBrand.name}
-                    </SelectItem>
-                  )}
-                {brands.map((brand) => (
-                  <SelectItem key={brand.id} value={String(brand.id)}>
-                    {brand.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Price Range Filter */}
-          <PriceRangeForm
-            key={`${filters.min_price}_${filters.max_price}`}
-            minPrice={filters.min_price || ''}
-            maxPrice={filters.max_price || ''}
-            error={priceError}
-            onApplyPrice={(min_price, max_price) =>
-              onApplyFilters({ min_price, max_price })
-            }
-          />
+              <SheetHeader className="sr-only">
+                <SheetTitle>Filtros del catálogo</SheetTitle>
+              </SheetHeader>
+              <CatalogFiltersSidebar
+                categories={categories}
+                brands={brands}
+                activeCategory={activeCategoryProp}
+                activeBrand={activeBrandProp}
+                filters={filters}
+                onApplyFilters={onApplyFilters}
+                onResetFilters={onResetFilters}
+                onAfterSelect={() => setMobileFiltersOpen(false)}
+              />
+            </SheetContent>
+          </Sheet>
         </div>
+
+        <SearchBarForm
+          key={filters.search}
+          search={filters.search || ''}
+          onSearch={(search) => onApplyFilters({ search })}
+          onClear={() => onApplyFilters({ search: '' })}
+        />
 
         {/* Sort Selector */}
-        <div className="flex items-center gap-2">
-          <ArrowUpDown className="size-3.5 text-muted-foreground" />
-          <span className="text-xs font-medium text-muted-foreground">
-            Ordenar por:
-          </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ArrowUpDown className="hidden size-3.5 text-muted-foreground sm:block" />
           <Select
             value={filters.sort || 'relevance'}
             onValueChange={(val) => onApplyFilters({ sort: val })}
           >
-            <SelectTrigger className="h-8 w-[160px] text-xs">
+            <SelectTrigger
+              aria-label="Ordenar productos"
+              className="h-9 w-[155px] bg-card text-xs sm:w-[170px]"
+            >
               <SelectValue placeholder="Ordenar..." />
             </SelectTrigger>
             <SelectContent>
@@ -407,17 +515,12 @@ export function CatalogFilters({
 
       {/* Active Filter Chips Bar */}
       {isFiltered && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-          <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
-            <SlidersHorizontal className="size-3" />
-            Filtros activos:
-          </span>
-
+        <div className="flex flex-wrap items-center gap-1.5">
           {hasSearch && (
             <Badge
               variant="secondary"
               title={`Búsqueda: "${filters.search}"`}
-              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              className="max-w-full gap-1.5 rounded-full border border-border/60 pr-1.5 pl-2.5 text-xs font-normal"
             >
               <span className="max-w-[200px] truncate sm:max-w-xs">
                 Búsqueda: &ldquo;{filters.search}&rdquo;
@@ -437,10 +540,10 @@ export function CatalogFilters({
             <Badge
               variant="secondary"
               title={`Categoría: ${categoryLabel}`}
-              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              className="max-w-full gap-1.5 rounded-full border border-border/60 pr-1.5 pl-2.5 text-xs font-normal"
             >
               <span className="max-w-[200px] truncate sm:max-w-xs">
-                Categoría: {categoryLabel}
+                {categoryLabel}
               </span>
               <button
                 type="button"
@@ -457,7 +560,7 @@ export function CatalogFilters({
             <Badge
               variant="secondary"
               title={`Marca: ${brandLabel}`}
-              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              className="max-w-full gap-1.5 rounded-full border border-border/60 pr-1.5 pl-2.5 text-xs font-normal"
             >
               <span className="max-w-[200px] truncate sm:max-w-xs">
                 Marca: {brandLabel}
@@ -476,7 +579,7 @@ export function CatalogFilters({
           {(hasMinPrice || hasMaxPrice) && (
             <Badge
               variant="secondary"
-              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              className="max-w-full gap-1.5 rounded-full border border-border/60 pr-1.5 pl-2.5 text-xs font-normal"
             >
               <span className="max-w-[200px] truncate tabular-nums sm:max-w-xs">
                 {hasMinPrice && hasMaxPrice
@@ -499,7 +602,7 @@ export function CatalogFilters({
           {hasCustomSort && (
             <Badge
               variant="secondary"
-              className="max-w-full gap-1.5 rounded-full pr-1.5 pl-2.5 text-xs font-normal"
+              className="max-w-full gap-1.5 rounded-full border border-border/60 pr-1.5 pl-2.5 text-xs font-normal"
             >
               <span className="max-w-[200px] truncate sm:max-w-xs">
                 Orden: {SORT_LABELS[filters.sort] || filters.sort}
@@ -523,28 +626,10 @@ export function CatalogFilters({
             className="h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
             <FilterX className="size-3" />
-            Limpiar filtros
+            Limpiar todo
           </Button>
         </div>
       )}
-
-      {/* Results Count Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2 text-xs text-muted-foreground">
-        <span>
-          {isFiltered
-            ? totalArticles === 1
-              ? '1 artículo encontrado'
-              : `${numberFormatter.format(totalArticles)} artículos encontrados`
-            : totalArticles === 1
-              ? '1 artículo disponible'
-              : `${numberFormatter.format(totalArticles)} artículos disponibles`}
-        </span>
-        {isFiltered && (
-          <span className="rounded-md bg-muted px-2 py-0.5 font-medium text-foreground">
-            Resultados filtrados
-          </span>
-        )}
-      </div>
-    </section>
+    </div>
   );
 }

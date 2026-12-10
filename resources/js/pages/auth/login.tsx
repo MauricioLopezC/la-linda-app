@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
+import { register as storeRegister } from '@/routes/tienda';
 
 type Props = {
   status?: string;
@@ -91,7 +92,7 @@ export default function Login({
               {canRegister && (
                 <div className="text-center text-sm text-muted-foreground">
                   ¿Sos cliente y no tenés cuenta?{' '}
-                  <TextLink href="/register" tabIndex={6}>
+                  <TextLink href={storeRegister()} tabIndex={6}>
                     Registrate en la tienda online
                   </TextLink>
                 </div>
