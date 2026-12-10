@@ -1,10 +1,10 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Eye, Loader2, Plus, Store, Vault } from 'lucide-react';
-import { useState } from 'react';
+import { Loader2, Plus, Store, Vault } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,51 +15,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { formatCurrency } from '@/lib/utils';
 import { panel } from '@/routes';
 import {
   create as createCashSession,
   show as showCashSession,
 } from '@/routes/sales/cash-sessions';
-import { index, show, store } from '@/routes/sales/sales';
+import { index, store } from '@/routes/sales/sales';
 import type { BreadcrumbItem } from '@/types';
+import { createSaleColumns } from './columns';
 
 type Sale = App.Data.Sales.SaleListData;
 type PointOfSale = App.Data.Sales.PointOfSaleData;
 type StatusOption = { value: string; label: string };
 
-type PaginationProps = {
-  data: Sale[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-};
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100] as const;
 
 type Props = {
-  sales: PaginationProps;
+  sales: ServerPaginatedData<Sale>;
   pointsOfSale: PointOfSale[];
   statuses: StatusOption[];
   filters: {
     status: string;
     point_of_sale_id: string;
     date: string;
+    per_page?: number;
   };
-};
-
-const saleStatusClasses: Record<string, string> = {
-  abierta:
-    'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300',
-  descartada:
-    'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300',
 };
 
 export default function SalesIndex({
@@ -75,17 +55,34 @@ export default function SalesIndex({
   );
   const [date, setDate] = useState(filters.date ?? '');
   const [isOpening, setIsOpening] = useState(false);
+  const [isTableLoading, setIsTableLoading] = useState(false);
+
+  const columns = useMemo(() => createSaleColumns(), []);
+  const currentPerPage = filters.per_page ?? sales.per_page;
 
   const visit = (query: Record<string, string | number | undefined>) => {
-    router.get(index.url({ query }), {}, { preserveState: true });
+    router.get(
+      index.url({ query }),
+      {},
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['sales', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
+    );
   };
 
-  const applyFilters = (page?: number) => {
+  const applyFilters = (page?: number, perPage?: number) => {
+    const resolvedPerPage = perPage ?? currentPerPage;
+
     visit({
       status: status !== 'all' ? status : undefined,
       point_of_sale_id: pointOfSaleId !== 'all' ? pointOfSaleId : undefined,
       date: date || undefined,
-      page,
+      per_page: resolvedPerPage !== 15 ? resolvedPerPage : undefined,
+      page: page && page > 1 ? page : undefined,
     });
   };
 
@@ -93,7 +90,9 @@ export default function SalesIndex({
     setStatus('all');
     setPointOfSaleId('all');
     setDate('');
-    visit({});
+    visit({
+      per_page: currentPerPage !== 15 ? currentPerPage : undefined,
+    });
   };
 
   const handleOpenSale = () => {
@@ -221,114 +220,20 @@ export default function SalesIndex({
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>N°</TableHead>
-                <TableHead>Canal</TableHead>
-                <TableHead>Turno</TableHead>
-                <TableHead>Fecha y hora</TableHead>
-                <TableHead>Caja</TableHead>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Vendedor</TableHead>
-                <TableHead className="text-right">Líneas</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sales.data.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={11}
-                    className="py-10 text-center text-muted-foreground"
-                  >
-                    No hay ventas para los filtros seleccionados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                sales.data.map((sale) => (
-                  <TableRow key={sale.id}>
-                    <TableCell className="font-mono">{sale.id}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="outline"
-                        className={
-                          sale.channel === 'online'
-                            ? 'border-sky-500/30 bg-sky-500/10 font-semibold text-sky-700 dark:text-sky-400'
-                            : 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                        }
-                      >
-                        {sale.channel_label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      {sale.cash_session_id ? (
-                        <Link
-                          href={showCashSession.url(sale.cash_session_id)}
-                          className="font-medium text-primary underline underline-offset-2 hover:opacity-80"
-                        >
-                          Turno #{sale.cash_session_id}
-                        </Link>
-                      ) : sale.channel === 'online' ? (
-                        <span className="text-xs text-muted-foreground">
-                          Online
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
-                    <TableCell>{sale.opened_at_formatted}</TableCell>
-                    <TableCell>
-                      Caja {sale.point_of_sale_number} · {sale.branch_name}
-                    </TableCell>
-                    <TableCell>{sale.customer_name}</TableCell>
-                    <TableCell>{sale.user_name ?? '—'}</TableCell>
-                    <TableCell className="text-right">
-                      {sale.items_count}
-                    </TableCell>
-                    <TableCell className="text-right font-medium">
-                      {formatCurrency(sale.total_amount)}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col items-start gap-1">
-                        <Badge
-                          variant="outline"
-                          className={saleStatusClasses[sale.status]}
-                        >
-                          {sale.status_label}
-                        </Badge>
-                        {sale.invoice_formatted_number && (
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {sale.invoice_type} {sale.invoice_formatted_number}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button variant="ghost" size="sm" asChild>
-                        <Link href={show(sale.id)}>
-                          <Eye className="mr-1.5 size-4" />
-                          Ver
-                        </Link>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        <TablePagination
-          currentPage={sales.current_page}
-          totalPages={sales.last_page}
-          totalItems={sales.total}
-          pageSize={sales.per_page}
-          onPageChange={(page) => applyFilters(page)}
+        <DataTable
+          tableId="sales-sales"
+          columns={columns}
+          data={sales.data}
+          getRowId={(row) => String(row.id)}
           entityName="ventas"
+          emptyMessage="No hay ventas para los filtros seleccionados."
+          isLoading={isTableLoading}
+          serverPagination={{
+            meta: sales,
+            pageSizeOptions: PAGE_SIZE_OPTIONS,
+            onPageChange: (page) => applyFilters(page),
+            onPageSizeChange: (perPage) => applyFilters(1, perPage),
+          }}
         />
       </div>
     </>

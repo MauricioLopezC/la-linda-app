@@ -1,20 +1,10 @@
-import { Head, Link, router } from '@inertiajs/react';
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  ChevronsUpDown,
-  FileText,
-  FilterX,
-  Loader2,
-  Package,
-  ShoppingCart,
-  User,
-  Warehouse as WarehouseIcon,
-} from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Head, router } from '@inertiajs/react';
+import { ChevronsUpDown, FilterX, Loader2, Package } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Command,
@@ -23,15 +13,6 @@ import {
   CommandList,
 } from '@/components/ui/command';
 import { Input } from '@/components/ui/input';
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from '@/components/ui/pagination';
 import {
   Popover,
   PopoverContent,
@@ -44,25 +25,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { useCan } from '@/hooks/use-can';
 import { formatStockQuantity } from '@/lib/utils';
 import { panel } from '@/routes';
-import { show as showAdjustment } from '@/routes/inventory/adjustments';
 import {
   articles as searchArticles,
   index,
 } from '@/routes/inventory/movements';
-import { show as showSupplierVoucher } from '@/routes/purchasing/vouchers';
-import { show as showSale } from '@/routes/sales/sales';
 import type { BreadcrumbItem } from '@/types';
+import { createKardexColumns, createMovementColumns } from './columns';
 
 type StockMovementList = App.Data.Inventory.StockMovementListData;
 type KardexEntry = App.Data.Inventory.KardexEntryData;
@@ -71,20 +42,9 @@ type Warehouse = App.Data.Inventory.WarehouseData;
 type MovementType = App.Data.Inventory.StockMovementTypeData;
 type UserOption = App.Data.Inventory.UserOptionData;
 
-type Paginated<T> = {
-  data: T[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-  from: number | null;
-  to: number | null;
-  links: { url: string | null; label: string; active: boolean }[];
-};
-
 type Props = {
-  movements: Paginated<StockMovementList> | null;
-  kardex: Paginated<KardexEntry> | null;
+  movements: ServerPaginatedData<StockMovementList> | null;
+  kardex: ServerPaginatedData<KardexEntry> | null;
   currentBalance: string | null;
   article: ArticleOption | null;
   warehouses: Warehouse[];
@@ -97,6 +57,7 @@ type Props = {
     user_id?: number | null;
     date_from?: string | null;
     date_to?: string | null;
+    per_page?: number;
   };
 };
 
@@ -127,6 +88,32 @@ export default function StockMovementHistoryIndex({
   );
   const [dateFrom, setDateFrom] = useState(filters.date_from ?? '');
   const [dateTo, setDateTo] = useState(filters.date_to ?? '');
+  const [isTableLoading, setIsTableLoading] = useState(false);
+
+  const canManagePurchases = can('manage-purchases');
+  const canOperateCash = can('operate-cash');
+  const unitName = article?.unit_of_measure_name ?? '';
+  const currentPerPage =
+    filters.per_page ?? kardex?.per_page ?? movements?.per_page ?? 25;
+
+  const kardexColumns = useMemo(
+    () =>
+      createKardexColumns({
+        unitName,
+        canManagePurchases,
+        canOperateCash,
+      }),
+    [unitName, canManagePurchases, canOperateCash],
+  );
+
+  const movementColumns = useMemo(
+    () =>
+      createMovementColumns({
+        canManagePurchases,
+        canOperateCash,
+      }),
+    [canManagePurchases, canOperateCash],
+  );
 
   const applyFilters = useCallback(
     (newFilters: {
@@ -136,6 +123,8 @@ export default function StockMovementHistoryIndex({
       user_id?: string;
       date_from?: string;
       date_to?: string;
+      page?: number;
+      per_page?: number;
     }) => {
       const current = {
         article_id: newFilters.article_id ?? articleId,
@@ -145,9 +134,10 @@ export default function StockMovementHistoryIndex({
         user_id: newFilters.user_id ?? selectedUser,
         date_from: newFilters.date_from ?? dateFrom,
         date_to: newFilters.date_to ?? dateTo,
+        per_page: newFilters.per_page ?? currentPerPage,
       };
 
-      const queryParams: Record<string, string> = {};
+      const queryParams: Record<string, string | number> = {};
 
       if (current.article_id) {
         queryParams.article_id = current.article_id;
@@ -186,6 +176,14 @@ export default function StockMovementHistoryIndex({
         queryParams.date_to = current.date_to;
       }
 
+      if (current.per_page && current.per_page !== 25) {
+        queryParams.per_page = current.per_page;
+      }
+
+      if (newFilters.page && newFilters.page > 1) {
+        queryParams.page = newFilters.page;
+      }
+
       router.get(
         index.url({ query: queryParams }),
         {},
@@ -193,6 +191,9 @@ export default function StockMovementHistoryIndex({
           preserveState: true,
           preserveScroll: true,
           replace: true,
+          only: ['movements', 'kardex', 'currentBalance', 'article', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
         },
       );
     },
@@ -203,6 +204,7 @@ export default function StockMovementHistoryIndex({
       selectedUser,
       dateFrom,
       dateTo,
+      currentPerPage,
     ],
   );
 
@@ -215,28 +217,17 @@ export default function StockMovementHistoryIndex({
     setDateTo('');
 
     router.get(
-      index.url(),
+      index.url({
+        query: currentPerPage !== 25 ? { per_page: currentPerPage } : {},
+      }),
       {},
       {
         preserveState: true,
         preserveScroll: true,
         replace: true,
-      },
-    );
-  };
-
-  const goToPage = (url: string | null) => {
-    if (!url) {
-      return;
-    }
-
-    router.get(
-      url,
-      {},
-      {
-        preserveState: true,
-        preserveScroll: true,
-        replace: true,
+        only: ['movements', 'kardex', 'currentBalance', 'article', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
       },
     );
   };
@@ -244,7 +235,7 @@ export default function StockMovementHistoryIndex({
   const handleArticleChange = (selected: ArticleOption | null) => {
     const value = selected ? String(selected.id) : '';
     setArticleId(value);
-    applyFilters({ article_id: value });
+    applyFilters({ article_id: value, page: 1 });
   };
 
   const hasActiveFilters =
@@ -255,8 +246,6 @@ export default function StockMovementHistoryIndex({
     dateFrom !== '' ||
     dateTo !== '';
 
-  const page = kardex ?? movements;
-  const unitName = article?.unit_of_measure_name ?? '';
   const selectedWarehouseData = warehouses.find(
     (wh) => String(wh.id) === selectedWarehouse,
   );
@@ -432,310 +421,41 @@ export default function StockMovementHistoryIndex({
         )}
 
         {kardex ? (
-          <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Fecha</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Documento</TableHead>
-                  <TableHead className="text-right">Entrada</TableHead>
-                  <TableHead className="text-right">Salida</TableHead>
-                  <TableHead className="text-right">Saldo</TableHead>
-                  <TableHead>Usuario</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {kardex.data.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={7}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      Este artículo no tiene movimientos en el depósito para los
-                      filtros seleccionados.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  kardex.data.map((entry) => {
-                    const delta = parseFloat(entry.quantity);
-
-                    return (
-                      <TableRow key={entry.id}>
-                        <TableCell className="font-mono text-sm">
-                          {entry.created_at_formatted}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col items-start gap-1">
-                            <Badge variant="secondary" className="font-normal">
-                              {entry.type_name}
-                            </Badge>
-                            {entry.is_conflict && (
-                              <Badge
-                                variant="outline"
-                                className="gap-1 border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400"
-                                title={`Stock previo: ${entry.system_quantity ?? '0.000'}`}
-                              >
-                                <AlertTriangle className="size-3" />
-                                Conflicto ({entry.system_quantity ??
-                                  '0.000'}{' '}
-                                prev.)
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            <Link
-                              href={showAdjustment({
-                                stock_movement: entry.stock_movement_id,
-                              })}
-                              className="dark:text-primary-400 flex items-center gap-1 text-xs text-primary-600 hover:underline"
-                            >
-                              <FileText className="size-3" />
-                              Comprobante #{entry.stock_movement_id}
-                            </Link>
-                            {entry.supplier_voucher_id &&
-                              can('manage-purchases') && (
-                                <Link
-                                  href={showSupplierVoucher({
-                                    supplier_voucher: entry.supplier_voucher_id,
-                                  })}
-                                  className="flex items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-400"
-                                >
-                                  <ArrowUpRight className="size-3" />
-                                  Remito{' '}
-                                  {entry.supplier_voucher_formatted_number ??
-                                    `#${entry.supplier_voucher_id}`}
-                                </Link>
-                              )}
-                            {entry.sale_id && can('operate-cash') && (
-                              <Link
-                                href={showSale(entry.sale_id)}
-                                className="flex items-center gap-1 text-xs text-emerald-600 hover:underline dark:text-emerald-400"
-                              >
-                                <ShoppingCart className="size-3" />
-                                Venta #{entry.sale_id}
-                              </Link>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-medium text-emerald-600">
-                          {delta > 0
-                            ? `+${formatStockQuantity(delta, unitName)}`
-                            : ''}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-medium text-rose-600">
-                          {delta < 0
-                            ? formatStockQuantity(delta, unitName)
-                            : ''}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-bold">
-                          {formatStockQuantity(
-                            parseFloat(entry.balance),
-                            unitName,
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1.5 text-sm">
-                            <User className="size-3.5 text-muted-foreground" />
-                            {entry.user_name}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
+          <DataTable
+            tableId="inventory-kardex"
+            columns={kardexColumns}
+            data={kardex.data}
+            getRowId={(row) => String(row.id)}
+            entityName="movimientos"
+            emptyMessage="Este artículo no tiene movimientos en el depósito para los filtros seleccionados."
+            isLoading={isTableLoading}
+            serverPagination={{
+              meta: kardex,
+              onPageChange: (page) => applyFilters({ page }),
+              onPageSizeChange: (per_page) =>
+                applyFilters({ per_page, page: 1 }),
+            }}
+          />
         ) : (
-          <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Fecha</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Depósito</TableHead>
-                  <TableHead className="text-right">Artículos</TableHead>
-                  <TableHead className="text-right">Volumen total</TableHead>
-                  <TableHead>Usuario</TableHead>
-                  <TableHead>Detalle / Doc</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {movements && movements.data.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={7}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      No se encontraron movimientos para los filtros
-                      seleccionados.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  movements?.data.map((movement) => (
-                    <TableRow key={movement.id}>
-                      <TableCell className="font-mono text-sm">
-                        {movement.created_at_formatted}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col items-start gap-1">
-                          <Badge variant="secondary" className="font-normal">
-                            {movement.type_name}
-                          </Badge>
-                          {movement.has_conflict && (
-                            <Badge
-                              variant="outline"
-                              className="gap-1 border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400"
-                            >
-                              <AlertTriangle className="size-3" />
-                              Conflicto de stock
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <WarehouseIcon className="size-3.5 text-muted-foreground" />
-                          <span className="font-medium">
-                            {movement.warehouse_name}
-                          </span>
-                        </div>
-                        <span className="text-xs text-muted-foreground">
-                          {movement.branch_name}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right text-sm">
-                        <div className="flex items-center justify-end gap-1 text-muted-foreground">
-                          <Package className="size-3.5" />
-                          <span>{movement.items_count}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right font-mono font-medium">
-                        {movement.total_quantity}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5 text-sm">
-                          <User className="size-3.5 text-muted-foreground" />
-                          {movement.user_name}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col gap-1">
-                          <span className="text-sm text-muted-foreground">
-                            {movement.notes || '-'}
-                          </span>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Link
-                              href={showAdjustment({
-                                stock_movement: movement.id,
-                              })}
-                              className="dark:text-primary-400 flex items-center gap-1 text-xs text-primary-600 hover:underline"
-                            >
-                              <FileText className="size-3" />
-                              Ver comprobante #{movement.id}
-                            </Link>
-                            {movement.supplier_voucher_id &&
-                              can('manage-purchases') && (
-                                <Link
-                                  href={showSupplierVoucher({
-                                    supplier_voucher:
-                                      movement.supplier_voucher_id,
-                                  })}
-                                  className="flex items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-400"
-                                >
-                                  <ArrowUpRight className="size-3" />
-                                  Remito{' '}
-                                  {movement.supplier_voucher_formatted_number ??
-                                    `#${movement.supplier_voucher_id}`}
-                                </Link>
-                              )}
-                            {movement.sale_id && can('operate-cash') && (
-                              <Link
-                                href={showSale(movement.sale_id)}
-                                className="flex items-center gap-1 text-xs text-emerald-600 hover:underline dark:text-emerald-400"
-                              >
-                                <ShoppingCart className="size-3" />
-                                Venta #{movement.sale_id}
-                              </Link>
-                            )}
-                          </div>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-
-        {/* Pagination */}
-        {page && page.last_page > 1 && (
-          <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              Mostrando {page.from ?? 0}–{page.to ?? 0} de {page.total}{' '}
-              movimientos
-            </p>
-            <Pagination className="mx-0 w-auto">
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href={page.links[0]?.url ?? '#'}
-                    aria-disabled={!page.links[0]?.url}
-                    className={
-                      !page.links[0]?.url
-                        ? 'pointer-events-none opacity-50'
-                        : undefined
-                    }
-                    onClick={(e) => {
-                      e.preventDefault();
-                      goToPage(page.links[0]?.url ?? null);
-                    }}
-                  />
-                </PaginationItem>
-
-                {page.links.slice(1, -1).map((link, index) =>
-                  link.url === null ? (
-                    <PaginationItem key={`ellipsis-${index}`}>
-                      <PaginationEllipsis />
-                    </PaginationItem>
-                  ) : (
-                    <PaginationItem key={link.label}>
-                      <PaginationLink
-                        href={link.url}
-                        isActive={link.active}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          goToPage(link.url);
-                        }}
-                      >
-                        {link.label}
-                      </PaginationLink>
-                    </PaginationItem>
-                  ),
-                )}
-
-                <PaginationItem>
-                  <PaginationNext
-                    href={page.links[page.links.length - 1]?.url ?? '#'}
-                    aria-disabled={!page.links[page.links.length - 1]?.url}
-                    className={
-                      !page.links[page.links.length - 1]?.url
-                        ? 'pointer-events-none opacity-50'
-                        : undefined
-                    }
-                    onClick={(e) => {
-                      e.preventDefault();
-                      goToPage(page.links[page.links.length - 1]?.url ?? null);
-                    }}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          </div>
+          <DataTable
+            tableId="inventory-movements"
+            columns={movementColumns}
+            data={movements?.data ?? []}
+            getRowId={(row) => String(row.id)}
+            entityName="movimientos"
+            emptyMessage="No se encontraron movimientos para los filtros seleccionados."
+            isLoading={isTableLoading}
+            serverPagination={
+              movements
+                ? {
+                    meta: movements,
+                    onPageChange: (page) => applyFilters({ page }),
+                    onPageSizeChange: (per_page) =>
+                      applyFilters({ per_page, page: 1 }),
+                  }
+                : undefined
+            }
+          />
         )}
       </div>
     </>

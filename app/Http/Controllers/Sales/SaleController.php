@@ -45,11 +45,19 @@ use Inertia\Response;
 
 class SaleController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 15, 25, 50, 100];
+
     /**
      * Display a listing of sales.
      */
     public function index(Request $request): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 15);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 15;
+
         $sales = Sale::query()
             ->with(['pointOfSale.warehouse.branch', 'customer', 'user', 'invoice.pointOfSale'])
             ->withCount('items')
@@ -64,7 +72,7 @@ class SaleController extends Controller
             })
             ->orderByDesc('opened_at')
             ->orderByDesc('id')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
         $pointsOfSale = PointOfSale::query()->with('warehouse.branch')->orderBy('number')->get();
@@ -77,6 +85,7 @@ class SaleController extends Controller
                 'status' => (string) $request->input('status', 'all'),
                 'point_of_sale_id' => (string) $request->input('point_of_sale_id', 'all'),
                 'date' => (string) $request->input('date', ''),
+                'per_page' => $perPage,
             ],
         ]);
     }

@@ -1,18 +1,12 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import {
-  Building2,
-  Mail,
-  MapPin,
-  Pencil,
-  Phone,
-  Plus,
-  Power,
-  Search,
-  ShieldCheck,
-  Trash2,
-  User,
-} from 'lucide-react';
-import React, { useState } from 'react';
+import { Plus, Search, X } from 'lucide-react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { toast } from 'sonner';
 import {
   destroy,
@@ -20,9 +14,13 @@ import {
   toggleStatus,
   update,
 } from '@/actions/App/Http/Controllers/Customers/CustomerController';
+import { DataTable } from '@/components/data-table';
+import type {
+  ServerPaginatedData,
+  ServerSortState,
+} from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -42,17 +40,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import { index } from '@/routes/customers';
 import type { BreadcrumbItem } from '@/types';
+import { createCustomerColumns } from './columns';
 
 type Customer = App.Data.Customers.CustomerData;
 type PriceList = App.Data.Pricing.PriceListData;
@@ -62,18 +53,23 @@ type Option = {
   label: string;
 };
 
+type CustomerFilters = {
+  search: string;
+  tax_condition: string;
+  person_type: string;
+  status: string;
+  sort: string;
+  direction: 'asc' | 'desc';
+  per_page: number;
+};
+
 type Props = {
-  customers: Customer[];
+  customers: ServerPaginatedData<Customer>;
   taxConditions: Option[];
   personTypes: Option[];
   idTypes: Option[];
   availablePriceLists: PriceList[];
-  filters: {
-    search: string;
-    tax_condition: string;
-    person_type: string;
-    status: string;
-  };
+  filters: CustomerFilters;
 };
 
 type CustomerFormData = {
@@ -90,7 +86,7 @@ type CustomerFormData = {
 };
 
 export default function CustomersIndex({
-  customers = [],
+  customers,
   taxConditions = [],
   personTypes = [],
   idTypes = [],
@@ -105,12 +101,14 @@ export default function CustomersIndex({
     filters.person_type ?? 'all',
   );
   const [selectedStatus, setSelectedStatus] = useState(filters.status ?? 'all');
+  const [isTableLoading, setIsTableLoading] = useState(false);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [deletingCustomer, setDeletingCustomer] = useState<Customer | null>(
     null,
   );
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const createForm = useForm<CustomerFormData>({
     person_type: 'fisica',
@@ -138,64 +136,125 @@ export default function CustomersIndex({
     is_active: true,
   });
 
-  const handleApplyFilter = (
-    newSearch: string,
-    newTaxCondition: string,
-    newPersonType: string,
-    newStatus: string,
-  ) => {
-    router.get(
-      index.url(),
-      {
-        search: newSearch || undefined,
-        tax_condition: newTaxCondition !== 'all' ? newTaxCondition : undefined,
-        person_type: newPersonType !== 'all' ? newPersonType : undefined,
-        status: newStatus !== 'all' ? newStatus : undefined,
-      },
-      {
-        preserveState: true,
-        preserveScroll: true,
-      },
-    );
-  };
+  const navigateTable = useCallback(
+    (overrides: {
+      search?: string;
+      tax_condition?: string;
+      person_type?: string;
+      status?: string;
+      sort?: string;
+      direction?: 'asc' | 'desc';
+      page?: number;
+      per_page?: number;
+    }) => {
+      const nextSearch = overrides.search ?? searchTerm;
+      const nextTaxCondition = overrides.tax_condition ?? selectedTaxCondition;
+      const nextPersonType = overrides.person_type ?? selectedPersonType;
+      const nextStatus = overrides.status ?? selectedStatus;
+      const nextSort = overrides.sort ?? filters.sort;
+      const nextDirection = overrides.direction ?? filters.direction;
+      const nextPerPage = overrides.per_page ?? filters.per_page;
+      const nextPage = overrides.page;
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    handleApplyFilter(
+      const query: Record<string, string | number | undefined> = {
+        search: nextSearch.trim() || undefined,
+        tax_condition:
+          nextTaxCondition !== 'all' ? nextTaxCondition : undefined,
+        person_type: nextPersonType !== 'all' ? nextPersonType : undefined,
+        status: nextStatus !== 'all' ? nextStatus : undefined,
+        sort: nextSort !== 'name' ? nextSort : undefined,
+        direction: nextDirection !== 'asc' ? nextDirection : undefined,
+        per_page: nextPerPage !== 10 ? nextPerPage : undefined,
+        page: nextPage && nextPage > 1 ? nextPage : undefined,
+      };
+
+      router.get(
+        index.url({ query }),
+        {},
+        {
+          preserveState: true,
+          preserveScroll: true,
+          replace: true,
+          only: ['customers', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
+        },
+      );
+    },
+    [
       searchTerm,
       selectedTaxCondition,
       selectedPersonType,
       selectedStatus,
-    );
+      filters.sort,
+      filters.direction,
+      filters.per_page,
+    ],
+  );
+
+  const handleSearchChange = (value: string) => {
+    setSearchTerm(value);
+
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+
+    searchTimeoutRef.current = setTimeout(() => {
+      navigateTable({ search: value, page: 1 });
+    }, 300);
   };
+
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const handleTaxConditionFilterChange = (val: string) => {
     setSelectedTaxCondition(val);
-    handleApplyFilter(searchTerm, val, selectedPersonType, selectedStatus);
+    navigateTable({ tax_condition: val, page: 1 });
   };
 
   const handlePersonTypeFilterChange = (val: string) => {
     setSelectedPersonType(val);
-    handleApplyFilter(searchTerm, selectedTaxCondition, val, selectedStatus);
+    navigateTable({ person_type: val, page: 1 });
   };
 
   const handleStatusFilterChange = (val: string) => {
     setSelectedStatus(val);
-    handleApplyFilter(
-      searchTerm,
-      selectedTaxCondition,
-      selectedPersonType,
-      val,
-    );
+    navigateTable({ status: val, page: 1 });
   };
 
   const handleResetFilters = () => {
+    if (searchTimeoutRef.current) {
+      clearTimeout(searchTimeoutRef.current);
+    }
+
     setSearchTerm('');
     setSelectedTaxCondition('all');
     setSelectedPersonType('all');
     setSelectedStatus('all');
-    router.get(index.url(), {}, { preserveState: true, preserveScroll: true });
+    navigateTable({
+      search: '',
+      tax_condition: 'all',
+      person_type: 'all',
+      status: 'all',
+      page: 1,
+    });
   };
+
+  const handleServerSortChange = useCallback(
+    (next: ServerSortState) => {
+      navigateTable({
+        sort: next.column,
+        direction: next.direction,
+        page: 1,
+      });
+    },
+    [navigateTable],
+  );
 
   const handleOpenCreate = () => {
     createForm.reset();
@@ -267,32 +326,35 @@ export default function CustomersIndex({
     });
   };
 
-  const handleOpenEdit = (customer: Customer) => {
-    if (customer.is_default) {
-      toast.warning(
-        'El cliente por defecto Consumidor Final no puede ser modificado.',
-      );
+  const handleOpenEdit = useCallback(
+    (customer: Customer) => {
+      if (customer.is_default) {
+        toast.warning(
+          'El cliente por defecto Consumidor Final no puede ser modificado.',
+        );
 
-      return;
-    }
+        return;
+      }
 
-    setEditingCustomer(customer);
-    editForm.setData({
-      person_type: customer.person_type,
-      name: customer.name,
-      id_type: customer.id_type,
-      id_number: customer.id_number_raw ?? '',
-      tax_condition: customer.tax_condition,
-      price_list_id: customer.price_list_id
-        ? String(customer.price_list_id)
-        : '',
-      address: customer.address ?? '',
-      phone: customer.phone ?? '',
-      email: customer.email ?? '',
-      is_active: customer.is_active,
-    });
-    editForm.clearErrors();
-  };
+      setEditingCustomer(customer);
+      editForm.setData({
+        person_type: customer.person_type,
+        name: customer.name,
+        id_type: customer.id_type,
+        id_number: customer.id_number_raw ?? '',
+        tax_condition: customer.tax_condition,
+        price_list_id: customer.price_list_id
+          ? String(customer.price_list_id)
+          : '',
+        address: customer.address ?? '',
+        phone: customer.phone ?? '',
+        email: customer.email ?? '',
+        is_active: customer.is_active,
+      });
+      editForm.clearErrors();
+    },
+    [editForm],
+  );
 
   const handleEditTaxConditionChange = (val: string) => {
     let nextIdType = editForm.data.id_type;
@@ -349,7 +411,7 @@ export default function CustomersIndex({
     });
   };
 
-  const handleToggleStatus = (customer: Customer) => {
+  const handleToggleStatus = useCallback((customer: Customer) => {
     if (customer.is_default) {
       toast.warning(
         'El cliente por defecto Consumidor Final no puede ser desactivado.',
@@ -375,7 +437,7 @@ export default function CustomersIndex({
         },
       },
     );
-  };
+  }, []);
 
   const handleDeleteConfirm = () => {
     if (!deletingCustomer) {
@@ -406,332 +468,144 @@ export default function CustomersIndex({
     });
   };
 
-  const getTaxConditionBadge = (condition: string, label: string) => {
-    switch (condition) {
-      case 'responsable_inscripto':
-        return (
-          <Badge className="border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300">
-            {label}
-          </Badge>
-        );
-      case 'monotributo':
-        return (
-          <Badge className="border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            {label}
-          </Badge>
-        );
-      case 'consumidor_final':
-        return (
-          <Badge className="border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-            {label}
-          </Badge>
-        );
-      case 'exento':
-        return (
-          <Badge className="border-purple-200 bg-purple-50 text-purple-800 dark:border-purple-800 dark:bg-purple-950 dark:text-purple-300">
-            {label}
-          </Badge>
-        );
-      default:
-        return <Badge variant="outline">{label}</Badge>;
-    }
-  };
+  const columns = useMemo(
+    () =>
+      createCustomerColumns({
+        onEdit: handleOpenEdit,
+        onToggleStatus: handleToggleStatus,
+        onDelete: setDeletingCustomer,
+      }),
+    [handleOpenEdit, handleToggleStatus],
+  );
+
+  const hasActiveFilters =
+    searchTerm !== '' ||
+    selectedTaxCondition !== 'all' ||
+    selectedPersonType !== 'all' ||
+    selectedStatus !== 'all';
 
   return (
     <>
       <Head title="Clientes" />
 
       <div className="flex h-full flex-1 flex-col gap-6 p-4 md:p-8">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <Heading
-            title="Clientes"
-            description="Padrón centralizado de clientes, condiciones fiscales AFIP y datos de contacto para facturación."
-          />
-          <Button onClick={handleOpenCreate} className="gap-2">
-            <Plus className="h-4 w-4" />
-            Nuevo Cliente
-          </Button>
-        </div>
+        <Heading
+          title="Clientes"
+          description="Padrón centralizado de clientes, condiciones fiscales AFIP y datos de contacto para facturación."
+        />
 
-        {/* Toolbar & Filters */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-1 flex-col flex-wrap gap-3 sm:flex-row sm:items-center">
-            {/* Search Input */}
-            <form
-              onSubmit={handleSearchSubmit}
-              className="relative min-w-[240px] flex-1"
-            >
-              <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                type="search"
-                placeholder="Buscar por nombre, CUIT/DNI, email..."
-                className="pl-8"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
-            </form>
+        <DataTable
+          tableId="customers"
+          columns={columns}
+          data={customers.data}
+          getRowId={(customer) => String(customer.id)}
+          getRowClassName={(customer) =>
+            customer.is_default ? 'bg-muted/30 font-medium' : undefined
+          }
+          entityName="clientes"
+          emptyMessage="No se encontraron clientes registrados con los filtros aplicados."
+          isLoading={isTableLoading}
+          serverSorting={{
+            state: {
+              column: filters.sort,
+              direction: filters.direction,
+            },
+            onChange: handleServerSortChange,
+          }}
+          serverPagination={{
+            meta: customers,
+            onPageChange: (page) => navigateTable({ page }),
+            onPageSizeChange: (perPage) =>
+              navigateTable({ per_page: perPage, page: 1 }),
+          }}
+          toolbar={
+            <>
+              <div className="relative w-full max-w-sm min-w-[220px] flex-1">
+                <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder="Buscar por nombre, CUIT/DNI, email..."
+                  value={searchTerm}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                  className="pr-8 pl-9"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => handleSearchChange('')}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
 
-            {/* Tax Condition Filter */}
-            <Select
-              value={selectedTaxCondition}
-              onValueChange={handleTaxConditionFilterChange}
-            >
-              <SelectTrigger className="w-full sm:w-[210px]">
-                <SelectValue placeholder="Condición fiscal" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas las condiciones</SelectItem>
-                {taxConditions.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* Person Type Filter */}
-            <Select
-              value={selectedPersonType}
-              onValueChange={handlePersonTypeFilterChange}
-            >
-              <SelectTrigger className="w-full sm:w-[170px]">
-                <SelectValue placeholder="Tipo de persona" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos los tipos</SelectItem>
-                {personTypes.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            {/* Status Filter */}
-            <Select
-              value={selectedStatus}
-              onValueChange={handleStatusFilterChange}
-            >
-              <SelectTrigger className="w-full sm:w-[140px]">
-                <SelectValue placeholder="Estado" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="active">Activos</SelectItem>
-                <SelectItem value="inactive">Inactivos</SelectItem>
-              </SelectContent>
-            </Select>
-
-            {(searchTerm !== '' ||
-              selectedTaxCondition !== 'all' ||
-              selectedPersonType !== 'all' ||
-              selectedStatus !== 'all') && (
-              <Button
-                variant="ghost"
-                onClick={handleResetFilters}
-                className="text-sm text-muted-foreground"
+              <Select
+                value={selectedTaxCondition}
+                onValueChange={handleTaxConditionFilterChange}
               >
-                Limpiar filtros
-              </Button>
-            )}
-          </div>
-        </div>
+                <SelectTrigger className="w-full sm:w-[210px]">
+                  <SelectValue placeholder="Condición fiscal" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas las condiciones</SelectItem>
+                  {taxConditions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-        {/* Clientes Table */}
-        <div className="rounded-xl border border-sidebar-border/70 bg-card text-card-foreground shadow-sm dark:border-sidebar-border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[300px]">Cliente</TableHead>
-                <TableHead>Identificación</TableHead>
-                <TableHead>Condición Fiscal</TableHead>
-                <TableHead>Contacto</TableHead>
-                <TableHead className="w-[100px]">Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {customers.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="h-32 text-center text-muted-foreground"
-                  >
-                    No se encontraron clientes registrados con los filtros
-                    aplicados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                customers.map((customer) => (
-                  <TableRow
-                    key={customer.id}
-                    className={
-                      customer.is_default ? 'bg-muted/30 font-medium' : ''
-                    }
-                  >
-                    {/* Cliente */}
-                    <TableCell>
-                      <div className="flex flex-col gap-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-foreground">
-                            {customer.name}
-                          </span>
-                          {customer.is_default && (
-                            <Badge
-                              variant="secondary"
-                              className="gap-1 border-emerald-300 bg-emerald-50 text-xs text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                            >
-                              <ShieldCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                              Por defecto (Mostrador)
-                            </Badge>
-                          )}
-                          {customer.price_list_name && (
-                            <Badge
-                              variant="outline"
-                              className="border-indigo-200 bg-indigo-50 text-xs text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300"
-                            >
-                              {customer.price_list_name}
-                            </Badge>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          {customer.person_type === 'juridica' ? (
-                            <Building2 className="h-3.5 w-3.5" />
-                          ) : (
-                            <User className="h-3.5 w-3.5" />
-                          )}
-                          <span>{customer.person_type_label}</span>
-                        </div>
-                      </div>
-                    </TableCell>
+              <Select
+                value={selectedPersonType}
+                onValueChange={handlePersonTypeFilterChange}
+              >
+                <SelectTrigger className="w-full sm:w-[170px]">
+                  <SelectValue placeholder="Tipo de persona" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los tipos</SelectItem>
+                  {personTypes.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-                    {/* Identificación */}
-                    <TableCell>
-                      <div className="flex flex-col gap-1">
-                        {customer.id_number ? (
-                          <span className="font-mono text-sm font-medium">
-                            {customer.id_number}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground italic">
-                            Sin identificar
-                          </span>
-                        )}
-                        <span className="text-xs text-muted-foreground">
-                          {customer.id_type_label}
-                        </span>
-                      </div>
-                    </TableCell>
+              <Select
+                value={selectedStatus}
+                onValueChange={handleStatusFilterChange}
+              >
+                <SelectTrigger className="w-full sm:w-[140px]">
+                  <SelectValue placeholder="Estado" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos</SelectItem>
+                  <SelectItem value="active">Activos</SelectItem>
+                  <SelectItem value="inactive">Inactivos</SelectItem>
+                </SelectContent>
+              </Select>
 
-                    {/* Condición Fiscal */}
-                    <TableCell>
-                      {getTaxConditionBadge(
-                        customer.tax_condition,
-                        customer.tax_condition_label,
-                      )}
-                    </TableCell>
-
-                    {/* Contacto */}
-                    <TableCell>
-                      <div className="flex flex-col gap-1 text-xs">
-                        {customer.email && (
-                          <div className="flex items-center gap-1.5 text-muted-foreground">
-                            <Mail className="h-3.5 w-3.5 shrink-0" />
-                            <span className="max-w-[200px] truncate">
-                              {customer.email}
-                            </span>
-                          </div>
-                        )}
-                        {customer.phone && (
-                          <div className="flex items-center gap-1.5 text-muted-foreground">
-                            <Phone className="h-3.5 w-3.5 shrink-0" />
-                            <span>{customer.phone}</span>
-                          </div>
-                        )}
-                        {customer.address && (
-                          <div className="flex items-center gap-1.5 text-muted-foreground">
-                            <MapPin className="h-3.5 w-3.5 shrink-0" />
-                            <span className="max-w-[200px] truncate">
-                              {customer.address}
-                            </span>
-                          </div>
-                        )}
-                        {!customer.email &&
-                          !customer.phone &&
-                          !customer.address && (
-                            <span className="text-muted-foreground italic">
-                              —
-                            </span>
-                          )}
-                      </div>
-                    </TableCell>
-
-                    {/* Estado */}
-                    <TableCell>
-                      <Badge
-                        variant={customer.is_active ? 'default' : 'secondary'}
-                        className={
-                          customer.is_active
-                            ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                            : 'text-muted-foreground'
-                        }
-                      >
-                        {customer.is_active ? 'Activo' : 'Inactivo'}
-                      </Badge>
-                    </TableCell>
-
-                    {/* Acciones */}
-                    <TableCell className="text-right">
-                      {customer.is_default ? (
-                        <span className="pr-2 text-xs text-muted-foreground italic">
-                          Protegido
-                        </span>
-                      ) : (
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Editar cliente"
-                            onClick={() => handleOpenEdit(customer)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title={
-                              customer.is_active
-                                ? 'Desactivar cliente'
-                                : 'Activar cliente'
-                            }
-                            onClick={() => handleToggleStatus(customer)}
-                          >
-                            <Power
-                              className={`h-4 w-4 ${
-                                customer.is_active
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-muted-foreground'
-                              }`}
-                            />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Eliminar cliente"
-                            className="text-destructive hover:text-destructive"
-                            onClick={() => setDeletingCustomer(customer)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))
+              {hasActiveFilters && (
+                <Button
+                  variant="ghost"
+                  onClick={handleResetFilters}
+                  className="text-sm text-muted-foreground"
+                >
+                  Limpiar filtros
+                </Button>
               )}
-            </TableBody>
-          </Table>
-        </div>
+            </>
+          }
+          toolbarActions={
+            <Button onClick={handleOpenCreate} className="shrink-0">
+              <Plus className="mr-1.5 size-4" />
+              Nuevo Cliente
+            </Button>
+          }
+        />
       </div>
 
       {/* Modal Alta de Cliente */}

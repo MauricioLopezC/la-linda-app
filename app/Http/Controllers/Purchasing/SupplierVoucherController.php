@@ -35,8 +35,16 @@ use Inertia\Response;
 
 class SupplierVoucherController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 25, 50, 100];
+
     public function index(ListSupplierVouchersRequest $request): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 25);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 25;
+
         $filters = $request->validated();
         $search = trim((string) ($filters['search'] ?? ''));
 
@@ -57,7 +65,7 @@ class SupplierVoucherController extends Controller
                 ]))
             ->orderByDesc('issue_date')
             ->orderByDesc('id')
-            ->paginate(25)
+            ->paginate($perPage)
             ->withQueryString();
 
         return Inertia::render('purchasing/vouchers/index', [
@@ -80,6 +88,7 @@ class SupplierVoucherController extends Controller
                 'date_from' => (string) ($filters['date_from'] ?? ''),
                 'date_to' => (string) ($filters['date_to'] ?? ''),
                 'only_overdue' => (bool) ($filters['only_overdue'] ?? false),
+                'per_page' => $perPage,
             ],
         ]);
     }

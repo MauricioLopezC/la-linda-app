@@ -24,8 +24,16 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 15, 25, 50, 100];
+
     public function index(Request $request): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 15);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 15;
+
         $users = User::query()
             ->with('branch')
             ->whereNull('customer_id')
@@ -50,7 +58,7 @@ class UserController extends Controller
                 };
             })
             ->orderBy('id', 'desc')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
         $branches = Branch::query()->active()->orderBy('name')->get();
@@ -69,6 +77,7 @@ class UserController extends Controller
                 'search' => (string) $request->input('search', ''),
                 'role' => (string) $request->input('role', 'all'),
                 'status' => (string) $request->input('status', 'all'),
+                'per_page' => $perPage,
             ],
         ]);
     }
