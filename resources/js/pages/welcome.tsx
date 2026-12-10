@@ -1,8 +1,10 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ArrowRight, ShoppingBasket, Store } from 'lucide-react';
+import { ArrowRight, ShoppingBasket, Store, UserPlus } from 'lucide-react';
 import React from 'react';
+import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
 import { login, panel } from '@/routes';
+import { home as storeHome, register as storeRegister } from '@/routes/tienda';
 
 export default function Welcome() {
   const { auth } = usePage().props;
@@ -16,23 +18,32 @@ export default function Welcome() {
         <header className="w-full px-6 py-6 lg:px-8">
           <nav className="mx-auto flex max-w-4xl items-center justify-between">
             <span className="text-lg font-bold text-primary">La Linda</span>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3">
               <Button asChild variant="outline" size="sm" className="gap-2">
-                <Link href="/tienda">
+                <Link href={storeHome()}>
                   <Store className="size-4 text-primary" />
-                  Tienda Online
+                  <span className="hidden sm:inline">Tienda Online</span>
+                  <span className="sm:hidden">Tienda</span>
                 </Link>
               </Button>
               {user ? (
                 <Button asChild size="sm">
-                  <Link href={isClient ? '/tienda' : panel()}>
+                  <Link href={isClient ? storeHome() : panel()}>
                     {isClient ? 'Mi Tienda' : 'Mi panel'}
                   </Link>
                 </Button>
               ) : (
-                <Button asChild variant="ghost" size="sm">
-                  <Link href={login()}>Iniciar sesión</Link>
-                </Button>
+                <>
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={login()}>Iniciar sesión</Link>
+                  </Button>
+                  <Button asChild size="sm" className="gap-1.5">
+                    <Link href={storeRegister()}>
+                      <UserPlus className="size-4" />
+                      Registrarse
+                    </Link>
+                  </Button>
+                </>
               )}
             </div>
           </nav>
@@ -51,18 +62,29 @@ export default function Welcome() {
               un solo lugar.
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
-            <Button asChild size="lg" className="gap-2">
-              <Link href="/tienda">
-                <Store className="size-4" />
-                Ir a la Tienda Online
-                <ArrowRight className="size-4" />
-              </Link>
-            </Button>
-            {!user && (
-              <Button asChild variant="outline" size="lg">
-                <Link href={login()}>Iniciar sesión</Link>
+          <div className="flex flex-col items-center gap-3 pt-4">
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Button asChild size="lg" className="gap-2">
+                <Link href={storeHome()}>
+                  <Store className="size-4" />
+                  Ir a la Tienda Online
+                  <ArrowRight className="size-4" />
+                </Link>
               </Button>
+              {!user && (
+                <Button asChild variant="outline" size="lg" className="gap-2">
+                  <Link href={storeRegister()}>
+                    <UserPlus className="size-4" />
+                    Crear cuenta
+                  </Link>
+                </Button>
+              )}
+            </div>
+            {!user && (
+              <p className="text-sm text-muted-foreground">
+                ¿Ya tenés cuenta?{' '}
+                <TextLink href={login()}>Iniciar sesión</TextLink>
+              </p>
             )}
           </div>
         </main>
