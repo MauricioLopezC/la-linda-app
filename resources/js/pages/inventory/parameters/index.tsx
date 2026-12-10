@@ -1,24 +1,15 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import {
-  ArrowDownCircle,
-  ArrowUpCircle,
-  Lock,
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-} from 'lucide-react';
-import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   destroyMovementType,
   storeMovementType,
   updateMovementType,
 } from '@/actions/App/Http/Controllers/Inventory/StockParameterController';
+import { DataTable } from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -37,17 +28,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import { index } from '@/routes/inventory/parameters';
 import type { BreadcrumbItem } from '@/types';
+import { createMovementTypeColumns } from './columns';
 
 type StockMovementType = App.Data.Inventory.StockMovementTypeData;
 
@@ -57,8 +41,6 @@ type Props = {
 
 export default function StockParametersIndex({ movementTypes = [] }: Props) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
 
   const [isCreateTypeOpen, setIsCreateTypeOpen] = useState(false);
   const [editingType, setEditingType] = useState<StockMovementType | null>(
@@ -83,18 +65,15 @@ export default function StockParametersIndex({ movementTypes = [] }: Props) {
   });
 
   const normalizedSearch = searchTerm.trim().toLowerCase();
-  const filteredTypes = movementTypes.filter(
-    (type) =>
-      type.name.toLowerCase().includes(normalizedSearch) ||
-      (type.description &&
-        type.description.toLowerCase().includes(normalizedSearch)),
-  );
-
-  const totalPages = Math.max(1, Math.ceil(filteredTypes.length / PAGE_SIZE));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedTypes = filteredTypes.slice(
-    (safeCurrentPage - 1) * PAGE_SIZE,
-    safeCurrentPage * PAGE_SIZE,
+  const filteredTypes = useMemo(
+    () =>
+      movementTypes.filter(
+        (type) =>
+          type.name.toLowerCase().includes(normalizedSearch) ||
+          (type.description &&
+            type.description.toLowerCase().includes(normalizedSearch)),
+      ),
+    [movementTypes, normalizedSearch],
   );
 
   const handleOpenCreateType = () => {
@@ -122,16 +101,29 @@ export default function StockParametersIndex({ movementTypes = [] }: Props) {
     });
   };
 
-  const handleOpenEditType = (type: StockMovementType) => {
-    setEditingType(type);
-    editTypeForm.setData({
-      name: type.name,
-      sign: String(type.sign),
-      description: type.description || '',
-      is_active: type.is_active,
-    });
-    editTypeForm.clearErrors();
-  };
+  const handleOpenEditType = useCallback(
+    (type: StockMovementType) => {
+      setEditingType(type);
+      editTypeForm.setData({
+        name: type.name,
+        sign: String(type.sign),
+        description: type.description || '',
+        is_active: type.is_active,
+      });
+      editTypeForm.clearErrors();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const columns = useMemo(
+    () =>
+      createMovementTypeColumns({
+        onEdit: handleOpenEditType,
+        onDelete: setDeletingType,
+      }),
+    [handleOpenEditType],
+  );
 
   const handleEditTypeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,22 +184,25 @@ export default function StockParametersIndex({ movementTypes = [] }: Props) {
           />
         </div>
 
-        <div className="flex flex-col gap-4">
-          {/* Action Bar (Search + Add) */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative max-w-sm flex-1">
+        <DataTable
+          tableId="inventory-parameters"
+          columns={columns}
+          data={filteredTypes}
+          getRowId={(row) => String(row.id)}
+          entityName="tipos de movimiento"
+          emptyMessage="No se encontraron tipos de movimiento registrados."
+          toolbar={
+            <div className="relative max-w-sm min-w-[220px] flex-1">
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Buscar tipo por nombre o descripción..."
                 value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setCurrentPage(1);
-                }}
+                onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-9"
               />
             </div>
-
+          }
+          toolbarActions={
             <Button
               onClick={handleOpenCreateType}
               className="bg-primary text-primary-foreground hover:bg-primary/90"
@@ -215,121 +210,8 @@ export default function StockParametersIndex({ movementTypes = [] }: Props) {
               <Plus className="mr-1.5 size-4" />
               Nuevo Tipo de Movimiento
             </Button>
-          </div>
-
-          <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nombre</TableHead>
-                  <TableHead>Signo / Afectación</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Descripción</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredTypes.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={5}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      No se encontraron tipos de movimiento registrados.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  paginatedTypes.map((type) => (
-                    <TableRow key={type.id}>
-                      <TableCell className="font-medium text-foreground">
-                        {type.name}
-                      </TableCell>
-                      <TableCell>
-                        {type.sign === 1 ? (
-                          <Badge
-                            variant="outline"
-                            className="border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                          >
-                            <ArrowUpCircle className="mr-1 size-3" />
-                            (+1) Suma / Ingreso
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                          >
-                            <ArrowDownCircle className="mr-1 size-3" />
-                            (-1) Resta / Egreso
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {type.is_system ? (
-                          <Badge
-                            variant="secondary"
-                            className="gap-1 font-normal"
-                          >
-                            <Lock className="size-3" />
-                            Sistema
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="text-muted-foreground"
-                          >
-                            Personalizado
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {type.description || '—'}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleOpenEditType(type)}
-                            title="Editar tipo"
-                          >
-                            <Pencil className="size-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            disabled={type.is_system}
-                            onClick={() => setDeletingType(type)}
-                            title={
-                              type.is_system
-                                ? 'Los tipos del sistema no pueden eliminarse'
-                                : 'Eliminar tipo'
-                            }
-                            className={
-                              type.is_system
-                                ? 'cursor-not-allowed opacity-40'
-                                : 'text-destructive hover:bg-destructive/10 hover:text-destructive'
-                            }
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          <TablePagination
-            currentPage={safeCurrentPage}
-            totalPages={totalPages}
-            totalItems={filteredTypes.length}
-            pageSize={PAGE_SIZE}
-            onPageChange={setCurrentPage}
-            entityName="tipos de movimiento"
-          />
-        </div>
+          }
+        />
       </div>
 
       {/* DIALOG: Create Movement Type */}

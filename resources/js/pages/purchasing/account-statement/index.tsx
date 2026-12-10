@@ -1,8 +1,6 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
-  CalendarClock,
   Download,
-  Eye,
   FileSpreadsheet,
   FileText,
   Filter,
@@ -11,9 +9,9 @@ import {
   Wallet,
   Wallet2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { DataTable } from '@/components/data-table';
 import Heading from '@/components/heading';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -31,20 +29,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { formatCurrency } from '@/lib/utils';
 import { panel } from '@/routes';
 import accountStatement from '@/routes/purchasing/account-statement';
 import { csv, excel } from '@/routes/purchasing/account-statement/export';
-import { show } from '@/routes/purchasing/vouchers';
 import type { BreadcrumbItem } from '@/types';
+import { createAccountStatementColumns } from './columns';
 
 type Supplier = App.Data.Purchasing.SupplierOptionData;
 type Totals = App.Data.Purchasing.SupplierAccountStatementTotalsData;
@@ -70,6 +60,8 @@ export default function SupplierAccountStatementIndex({
   const [supplierId, setSupplierId] = useState(filters.supplier_id);
   const [dateFrom, setDateFrom] = useState(filters.date_from);
   const [dateTo, setDateTo] = useState(filters.date_to);
+
+  const columns = useMemo(() => createAccountStatementColumns(), []);
 
   const query = () => ({
     supplier_id: supplierId || undefined,
@@ -211,121 +203,51 @@ export default function SupplierAccountStatementIndex({
               </Card>
             </div>
 
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-muted-foreground">
-                Comprobantes pendientes
-              </h2>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" className="gap-1.5">
-                    <Download className="size-4" />
-                    Exportar
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <a
-                      href={csv.url({ query: query() })}
-                      download
-                      className="flex cursor-pointer items-center gap-2"
-                    >
-                      <FileText className="size-4 text-muted-foreground" />
-                      Exportar a CSV
-                    </a>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <a
-                      href={excel.url({ query: query() })}
-                      download
-                      className="flex cursor-pointer items-center gap-2"
-                    >
-                      <FileSpreadsheet className="size-4 text-muted-foreground" />
-                      Exportar a Excel
-                    </a>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Comprobante</TableHead>
-                    <TableHead>Fechas</TableHead>
-                    <TableHead className="text-right">Importe</TableHead>
-                    <TableHead className="text-right">Pagado</TableHead>
-                    <TableHead className="text-right">Saldo</TableHead>
-                    <TableHead className="text-right">Antigüedad</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {items.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="py-14 text-center">
-                        <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                          <Wallet2 className="size-8" />
-                          <span>
-                            Este proveedor no tiene comprobantes pendientes.
-                          </span>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    items.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            <span>{item.type_label}</span>
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {item.formatted_number}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1 text-sm">
-                            <span>Emisión: {item.issue_date_formatted}</span>
-                            <span className="text-muted-foreground">
-                              Vencimiento: {item.due_date_formatted ?? '—'}
-                            </span>
-                            {item.is_overdue && (
-                              <Badge
-                                variant="outline"
-                                className="w-fit border-error-fg/30 bg-error-bg text-error-fg"
-                              >
-                                <CalendarClock className="size-3" />
-                                Vencido
-                              </Badge>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right font-mono">
-                          {formatCurrency(item.total_amount)}
-                        </TableCell>
-                        <TableCell className="text-right font-mono">
-                          {formatCurrency(item.paid_amount)}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-semibold">
-                          {formatCurrency(item.balance)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {item.aging_days} días
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="ghost" size="sm" asChild>
-                            <Link href={show(item.id)}>
-                              <Eye className="size-4" />
-                              Ver
-                            </Link>
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+            <DataTable
+              tableId="purchasing-account-statement"
+              columns={columns}
+              data={items}
+              getRowId={(row) => String(row.id)}
+              entityName="comprobantes pendientes"
+              emptyMessage="Este proveedor no tiene comprobantes pendientes."
+              toolbar={
+                <h2 className="text-sm font-semibold text-muted-foreground">
+                  Comprobantes pendientes
+                </h2>
+              }
+              toolbarActions={
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" className="gap-1.5">
+                      <Download className="size-4" />
+                      Exportar
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem asChild>
+                      <a
+                        href={csv.url({ query: query() })}
+                        download
+                        className="flex cursor-pointer items-center gap-2"
+                      >
+                        <FileText className="size-4 text-muted-foreground" />
+                        Exportar a CSV
+                      </a>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                      <a
+                        href={excel.url({ query: query() })}
+                        download
+                        className="flex cursor-pointer items-center gap-2"
+                      >
+                        <FileSpreadsheet className="size-4 text-muted-foreground" />
+                        Exportar a Excel
+                      </a>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              }
+            />
           </>
         )}
       </div>

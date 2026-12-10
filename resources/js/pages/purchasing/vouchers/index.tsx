@@ -1,17 +1,9 @@
 import { Head, Link, router } from '@inertiajs/react';
-import {
-  CalendarClock,
-  Eye,
-  Filter,
-  Plus,
-  ReceiptText,
-  RotateCcw,
-  Search,
-} from 'lucide-react';
-import { useState } from 'react';
+import { Filter, Plus, RotateCcw, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -24,31 +16,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { formatCurrency } from '@/lib/utils';
 import { panel } from '@/routes';
-import { create, index, show } from '@/routes/purchasing/vouchers';
+import { create, index } from '@/routes/purchasing/vouchers';
 import type { BreadcrumbItem } from '@/types';
+import { createSupplierVoucherColumns } from './columns';
 
 type Voucher = App.Data.Purchasing.SupplierVoucherListData;
 type Supplier = App.Data.Purchasing.SupplierOptionData;
 type Option = App.Data.Purchasing.SupplierVoucherOptionData;
 
 type Props = {
-  vouchers: {
-    data: Voucher[];
-    current_page: number;
-    last_page: number;
-    per_page: number;
-    total: number;
-  };
+  vouchers: ServerPaginatedData<Voucher>;
   suppliers: Supplier[];
   voucherTypes: Option[];
   statuses: Option[];
@@ -60,17 +38,8 @@ type Props = {
     date_from: string;
     date_to: string;
     only_overdue: boolean;
+    per_page?: number;
   };
-};
-
-const statusClasses: Record<string, string> = {
-  pendiente: 'border-warning-fg/30 bg-warning-bg text-warning-fg',
-  pagada_parcial: 'border-info-fg/30 bg-info-bg text-info-fg',
-  pagada: 'border-success-fg/30 bg-success-bg text-success-fg',
-  pendiente_imputar: 'border-info-fg/30 bg-info-bg text-info-fg',
-  imputada_parcial: 'border-info-fg/30 bg-info-bg text-info-fg',
-  imputada: 'border-success-fg/30 bg-success-bg text-success-fg',
-  anulada: 'border-error-fg/30 bg-error-bg text-error-fg',
 };
 
 export default function SupplierVouchersIndex({
@@ -87,24 +56,42 @@ export default function SupplierVouchersIndex({
   const [dateFrom, setDateFrom] = useState(filters.date_from);
   const [dateTo, setDateTo] = useState(filters.date_to);
   const [onlyOverdue, setOnlyOverdue] = useState(filters.only_overdue);
+  const [isTableLoading, setIsTableLoading] = useState(false);
 
-  const query = (page?: number) => ({
-    page,
-    search: search || undefined,
-    supplier_id: supplierId === 'all' ? undefined : supplierId,
-    type: type === 'all' ? undefined : type,
-    status: status === 'all' ? undefined : status,
-    date_from: dateFrom || undefined,
-    date_to: dateTo || undefined,
-    only_overdue: onlyOverdue ? 1 : undefined,
-  });
+  const columns = useMemo(() => createSupplierVoucherColumns(), []);
+  const currentPerPage = filters.per_page ?? vouchers.per_page;
 
-  const applyFilters = () =>
+  const query = (page?: number, perPage?: number) => {
+    const resolvedPerPage = perPage ?? currentPerPage;
+
+    return {
+      page: page && page > 1 ? page : undefined,
+      per_page: resolvedPerPage !== 25 ? resolvedPerPage : undefined,
+      search: search || undefined,
+      supplier_id: supplierId === 'all' ? undefined : supplierId,
+      type: type === 'all' ? undefined : type,
+      status: status === 'all' ? undefined : status,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      only_overdue: onlyOverdue ? 1 : undefined,
+    };
+  };
+
+  const visitVouchers = (page?: number, perPage?: number) =>
     router.get(
-      index.url({ query: query() }),
+      index.url({ query: query(page, perPage) }),
       {},
-      { preserveState: true, preserveScroll: true },
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['vouchers', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
     );
+
+  const applyFilters = () => visitVouchers(1);
+
   const resetFilters = () => {
     setSearch('');
     setSupplierId('all');
@@ -113,7 +100,19 @@ export default function SupplierVouchersIndex({
     setDateFrom('');
     setDateTo('');
     setOnlyOverdue(false);
-    router.get(index.url(), {}, { preserveState: true, preserveScroll: true });
+    router.get(
+      index.url({
+        query: currentPerPage !== 25 ? { per_page: currentPerPage } : {},
+      }),
+      {},
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['vouchers', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
+    );
   };
 
   return (
@@ -215,102 +214,20 @@ export default function SupplierVouchersIndex({
           </CardContent>
         </Card>
 
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Proveedor</TableHead>
-                <TableHead>Comprobante</TableHead>
-                <TableHead>Fechas</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead className="text-right">Saldo</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {vouchers.data.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="py-14 text-center">
-                    <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                      <ReceiptText className="size-8" />
-                      <span>No hay comprobantes para la búsqueda.</span>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                vouchers.data.map((voucher) => (
-                  <TableRow key={voucher.id}>
-                    <TableCell className="font-medium">
-                      {voucher.supplier_business_name}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col gap-1">
-                        <span>{voucher.type_label}</span>
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {voucher.formatted_number}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col gap-1 text-sm">
-                        <span>Emisión: {voucher.issue_date_formatted}</span>
-                        <span className="text-muted-foreground">
-                          Vencimiento: {voucher.due_date_formatted ?? '—'}
-                        </span>
-                        {voucher.is_overdue && (
-                          <Badge
-                            variant="outline"
-                            className="w-fit border-error-fg/30 bg-error-bg text-error-fg"
-                          >
-                            <CalendarClock className="size-3" />
-                            Vencido
-                          </Badge>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right font-mono">
-                      {formatCurrency(voucher.total_amount)}
-                    </TableCell>
-                    <TableCell className="text-right font-mono font-semibold">
-                      {formatCurrency(voucher.outstanding_amount)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="outline"
-                        className={statusClasses[voucher.status] ?? ''}
-                      >
-                        {voucher.status_label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button variant="ghost" size="sm" asChild>
-                        <Link href={show(voucher.id)}>
-                          <Eye className="size-4" />
-                          Ver
-                        </Link>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-          <TablePagination
-            currentPage={vouchers.current_page}
-            totalPages={vouchers.last_page}
-            totalItems={vouchers.total}
-            pageSize={vouchers.per_page}
-            onPageChange={(page) =>
-              router.get(
-                index.url({ query: query(page) }),
-                {},
-                { preserveState: true, preserveScroll: true },
-              )
-            }
-            entityName="comprobantes"
-          />
-        </div>
+        <DataTable
+          tableId="purchasing-vouchers"
+          columns={columns}
+          data={vouchers.data}
+          getRowId={(row) => String(row.id)}
+          entityName="comprobantes"
+          emptyMessage="No hay comprobantes para la búsqueda."
+          isLoading={isTableLoading}
+          serverPagination={{
+            meta: vouchers,
+            onPageChange: (page) => visitVouchers(page),
+            onPageSizeChange: (perPage) => visitVouchers(1, perPage),
+          }}
+        />
       </div>
     </>
   );

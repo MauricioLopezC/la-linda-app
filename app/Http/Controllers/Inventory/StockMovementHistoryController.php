@@ -24,12 +24,20 @@ use Inertia\Response;
 
 class StockMovementHistoryController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 25, 50, 100];
+
     /**
      * Display the stock movement history view. With both an article and a warehouse selected it
      * switches to the kardex of that article in that warehouse, with its running balance.
      */
     public function index(Request $request, ConsultStockMovements $consultAction, ConsultArticleKardex $kardexAction): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 25);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 25;
+
         $filters = [
             'search' => $request->query('search'),
             'article_id' => $request->filled('article_id') ? (int) $request->query('article_id') : null,
@@ -38,6 +46,7 @@ class StockMovementHistoryController extends Controller
             'user_id' => $request->filled('user_id') ? (int) $request->query('user_id') : null,
             'date_from' => $request->query('date_from'),
             'date_to' => $request->query('date_to'),
+            'per_page' => $perPage,
         ];
 
         $article = $filters['article_id'] !== null
@@ -55,8 +64,8 @@ class StockMovementHistoryController extends Controller
             ->get();
 
         return Inertia::render('inventory/movements/index', [
-            'movements' => $isKardex ? null : StockMovementListData::collect($consultAction->execute($filters)),
-            'kardex' => $isKardex ? KardexEntryData::collect($kardexAction->execute($article->id, (int) $filters['warehouse_id'], $filters)) : null,
+            'movements' => $isKardex ? null : StockMovementListData::collect($consultAction->execute($filters, $perPage)),
+            'kardex' => $isKardex ? KardexEntryData::collect($kardexAction->execute($article->id, (int) $filters['warehouse_id'], $filters, $perPage)) : null,
             'currentBalance' => $isKardex ? sprintf('%.3f', (float) StockBalance::query()
                 ->where('article_id', $article->id)
                 ->where('warehouse_id', $filters['warehouse_id'])

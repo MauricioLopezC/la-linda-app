@@ -1,30 +1,20 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
-  AlertTriangle,
   Building2,
   CheckCircle2,
-  History,
   FilterX,
   Layers,
   Search,
-  Warehouse as WarehouseIcon,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from '@/components/ui/pagination';
 import {
   Select,
   SelectContent,
@@ -32,45 +22,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { formatStockQuantity } from '@/lib/utils';
 import { panel } from '@/routes';
-import { index as movementsIndex } from '@/routes/inventory/movements';
 import { index } from '@/routes/inventory/stocks';
 import type { BreadcrumbItem } from '@/types';
+import { createStockColumns } from './columns';
 
 type StockBalance = App.Data.Inventory.StockBalanceData;
-
-/**
- * Shape of a `spatie/laravel-data` `PaginatedDataCollection`, which wraps
- * `Illuminate\Pagination\LengthAwarePaginator::toArray()` verbatim: flat pagination
- * fields alongside `data`, not nested under a `meta` key. The auto-generated
- * `Spatie.LaravelData.PaginatedDataCollection` TS type models the API-resource-style
- * nested `{ data, links, meta }` shape instead, which doesn't match this runtime output.
- */
-type StockBalancePage = {
-  data: StockBalance[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-  from: number | null;
-  to: number | null;
-  links: { url: string | null; label: string; active: boolean }[];
-};
 type StockTotals = App.Data.Inventory.StockTotalsData;
 type Category = App.Data.Catalog.CategoryData;
 type Warehouse = App.Data.Inventory.WarehouseData;
 
 type Props = {
-  stocks: StockBalancePage;
+  stocks: ServerPaginatedData<StockBalance>;
   totals: StockTotals;
   categories: Category[];
   warehouses: Warehouse[];
@@ -79,6 +42,7 @@ type Props = {
     category_id?: number | null;
     warehouse_id?: number | null;
     status?: string | null;
+    per_page?: number;
   };
 };
 
@@ -99,6 +63,9 @@ export default function StockConsultationIndex({
   const [selectedStatus, setSelectedStatus] = useState<string>(
     filters.status ?? 'all',
   );
+  const [isTableLoading, setIsTableLoading] = useState(false);
+
+  const columns = useMemo(() => createStockColumns(), []);
 
   const applyFilters = useCallback(
     (newFilters: {
@@ -106,15 +73,18 @@ export default function StockConsultationIndex({
       category_id?: string;
       warehouse_id?: string;
       status?: string;
+      page?: number;
+      per_page?: number;
     }) => {
       const current = {
         search: newFilters.search ?? searchTerm,
         category_id: newFilters.category_id ?? selectedCategory,
         warehouse_id: newFilters.warehouse_id ?? selectedWarehouse,
         status: newFilters.status ?? selectedStatus,
+        per_page: newFilters.per_page ?? filters.per_page ?? stocks.per_page,
       };
 
-      const queryParams: Record<string, string> = {};
+      const queryParams: Record<string, string | number> = {};
 
       if (current.search.trim()) {
         queryParams.search = current.search.trim();
@@ -132,6 +102,14 @@ export default function StockConsultationIndex({
         queryParams.status = current.status;
       }
 
+      if (current.per_page && current.per_page !== 25) {
+        queryParams.per_page = current.per_page;
+      }
+
+      if (newFilters.page && newFilters.page > 1) {
+        queryParams.page = newFilters.page;
+      }
+
       router.get(
         index.url({ query: queryParams }),
         {},
@@ -139,30 +117,40 @@ export default function StockConsultationIndex({
           preserveState: true,
           preserveScroll: true,
           replace: true,
+          only: ['stocks', 'totals', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
         },
       );
     },
-    [searchTerm, selectedCategory, selectedWarehouse, selectedStatus],
+    [
+      searchTerm,
+      selectedCategory,
+      selectedWarehouse,
+      selectedStatus,
+      filters.per_page,
+      stocks.per_page,
+    ],
   );
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    applyFilters({ search: searchTerm });
+    applyFilters({ search: searchTerm, page: 1 });
   };
 
   const handleCategoryChange = (val: string) => {
     setSelectedCategory(val);
-    applyFilters({ category_id: val });
+    applyFilters({ category_id: val, page: 1 });
   };
 
   const handleWarehouseChange = (val: string) => {
     setSelectedWarehouse(val);
-    applyFilters({ warehouse_id: val });
+    applyFilters({ warehouse_id: val, page: 1 });
   };
 
   const handleStatusChange = (val: string) => {
     setSelectedStatus(val);
-    applyFilters({ status: val });
+    applyFilters({ status: val, page: 1 });
   };
 
   const handleClearFilters = () => {
@@ -171,29 +159,18 @@ export default function StockConsultationIndex({
     setSelectedWarehouse('all');
     setSelectedStatus('all');
 
+    const perPage = filters.per_page ?? stocks.per_page;
+
     router.get(
-      index.url(),
+      index.url({ query: perPage !== 25 ? { per_page: perPage } : {} }),
       {},
       {
         preserveState: true,
         preserveScroll: true,
         replace: true,
-      },
-    );
-  };
-
-  const goToPage = (url: string | null) => {
-    if (!url) {
-      return;
-    }
-
-    router.get(
-      url,
-      {},
-      {
-        preserveState: true,
-        preserveScroll: true,
-        replace: true,
+        only: ['stocks', 'totals', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
       },
     );
   };
@@ -408,182 +385,20 @@ export default function StockConsultationIndex({
         </div>
 
         {/* Stock Balances Table (Read-Only) */}
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[120px]">Código</TableHead>
-                <TableHead>Artículo</TableHead>
-                <TableHead>Categoría</TableHead>
-                <TableHead>Sucursal / Depósito</TableHead>
-                <TableHead className="text-right">Existencia</TableHead>
-                <TableHead className="w-[140px] text-center">Estado</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {stocks.data.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={6}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron existencias para los criterios
-                    seleccionados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                stocks.data.map((stock) => (
-                  <TableRow key={stock.id}>
-                    <TableCell className="font-mono text-xs font-semibold text-muted-foreground">
-                      {stock.article_code}
-                    </TableCell>
-                    <TableCell>
-                      <div className="font-medium text-foreground">
-                        {stock.article_description}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {stock.brand_name ? `${stock.brand_name} · ` : ''}
-                        {stock.unit_of_measure_name}
-                      </div>
-                      <Link
-                        href={movementsIndex({
-                          query: {
-                            article_id: stock.article_id,
-                            warehouse_id: stock.warehouse_id,
-                          },
-                        })}
-                        className="mt-0.5 inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                      >
-                        <History className="size-3" />
-                        Ver kardex
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className="font-normal">
-                        {stock.category_name}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5">
-                        <WarehouseIcon className="size-3.5 text-muted-foreground" />
-                        <span className="font-medium">
-                          {stock.warehouse_name}
-                        </span>
-                      </div>
-                      <span className="text-xs text-muted-foreground">
-                        {stock.branch_name}
-                      </span>
-                    </TableCell>
-                    <TableCell
-                      className={`text-right font-mono text-base font-bold ${
-                        stock.is_negative || stock.quantity < 0
-                          ? 'text-rose-600 dark:text-rose-400'
-                          : 'text-foreground'
-                      }`}
-                    >
-                      {formatStockQuantity(
-                        stock.quantity,
-                        stock.unit_of_measure_name,
-                      )}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      {stock.is_negative || stock.quantity < 0 ? (
-                        <Badge
-                          variant="outline"
-                          className="gap-1 border-rose-500/30 bg-rose-500/10 font-semibold text-rose-700 dark:text-rose-400"
-                        >
-                          <AlertTriangle className="size-3" />
-                          Existencia negativa
-                        </Badge>
-                      ) : stock.is_out_of_stock ? (
-                        <Badge variant="destructive" className="gap-1">
-                          <XCircle className="size-3" />
-                          Sin stock
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="gap-1 border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400"
-                        >
-                          <CheckCircle2 className="size-3" />
-                          En stock
-                        </Badge>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        {/* Pagination */}
-        {stocks.last_page > 1 && (
-          <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              Mostrando {stocks.from ?? 0}–{stocks.to ?? 0} de {stocks.total}{' '}
-              existencias
-            </p>
-            <Pagination className="mx-0 w-auto">
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href={stocks.links[0]?.url ?? '#'}
-                    aria-disabled={!stocks.links[0]?.url}
-                    className={
-                      !stocks.links[0]?.url
-                        ? 'pointer-events-none opacity-50'
-                        : undefined
-                    }
-                    onClick={(e) => {
-                      e.preventDefault();
-                      goToPage(stocks.links[0]?.url ?? null);
-                    }}
-                  />
-                </PaginationItem>
-
-                {stocks.links.slice(1, -1).map((link, index) =>
-                  link.url === null ? (
-                    <PaginationItem key={`ellipsis-${index}`}>
-                      <PaginationEllipsis />
-                    </PaginationItem>
-                  ) : (
-                    <PaginationItem key={link.label}>
-                      <PaginationLink
-                        href={link.url}
-                        isActive={link.active}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          goToPage(link.url);
-                        }}
-                      >
-                        {link.label}
-                      </PaginationLink>
-                    </PaginationItem>
-                  ),
-                )}
-
-                <PaginationItem>
-                  <PaginationNext
-                    href={stocks.links[stocks.links.length - 1]?.url ?? '#'}
-                    aria-disabled={!stocks.links[stocks.links.length - 1]?.url}
-                    className={
-                      !stocks.links[stocks.links.length - 1]?.url
-                        ? 'pointer-events-none opacity-50'
-                        : undefined
-                    }
-                    onClick={(e) => {
-                      e.preventDefault();
-                      goToPage(
-                        stocks.links[stocks.links.length - 1]?.url ?? null,
-                      );
-                    }}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          </div>
-        )}
+        <DataTable
+          tableId="inventory-stocks"
+          columns={columns}
+          data={stocks.data}
+          getRowId={(row) => String(row.id)}
+          entityName="existencias"
+          emptyMessage="No se encontraron existencias para los criterios seleccionados."
+          isLoading={isTableLoading}
+          serverPagination={{
+            meta: stocks,
+            onPageChange: (page) => applyFilters({ page }),
+            onPageSizeChange: (per_page) => applyFilters({ per_page, page: 1 }),
+          }}
+        />
       </div>
     </>
   );

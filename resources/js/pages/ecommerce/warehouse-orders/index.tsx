@@ -1,20 +1,18 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Eye,
   Filter,
   Package,
   RotateCcw,
   Search,
-  Truck,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -34,33 +32,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  deliver,
-  index,
-  show,
-  startPreparation,
-} from '@/routes/ecommerce/orders';
+import { deliver, index, startPreparation } from '@/routes/ecommerce/orders';
+import { createWarehouseOrderColumns } from './columns';
 
 type Order = App.Data.Ecommerce.WarehouseWebOrderListData;
 
-type PaginationProps = {
-  data: Order[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-};
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100] as const;
 
 type Props = {
-  orders: PaginationProps;
+  orders: ServerPaginatedData<Order>;
   counts: {
     paid: number;
     in_preparation: number;
@@ -73,14 +53,9 @@ type Props = {
     date_from: string | null;
     date_to: string | null;
     search: string | null;
+    per_page?: number;
   };
   branches: Array<{ id: number; name: string }>;
-};
-
-const statusBadgeClasses: Record<string, string> = {
-  pagado: 'border-warning-fg/25 bg-warning-bg text-warning-fg',
-  en_preparacion: 'border-info-fg/25 bg-info-bg text-info-fg',
-  entregado: 'border-success-fg/25 bg-success-bg text-success-fg',
 };
 
 export default function WarehouseOrdersIndex({
@@ -103,26 +78,57 @@ export default function WarehouseOrdersIndex({
   // Deliver confirmation modal state
   const [deliveringOrder, setDeliveringOrder] = useState<Order | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isTableLoading, setIsTableLoading] = useState(false);
+
+  const currentPerPage = filters.per_page ?? orders.per_page;
+
+  const visitOrders = useCallback(
+    (overrides?: { status?: string; page?: number; per_page?: number }) => {
+      const targetStatus =
+        overrides?.status !== undefined ? overrides.status : status;
+      const resolvedPerPage = overrides?.per_page ?? currentPerPage;
+
+      router.get(
+        index.url({
+          query: {
+            search: search || undefined,
+            status: targetStatus !== 'todos' ? targetStatus : undefined,
+            delivery_method:
+              deliveryMethod !== 'todos' ? deliveryMethod : undefined,
+            pickup_branch_id:
+              pickupBranchId !== 'all' ? pickupBranchId : undefined,
+            date_from: dateFrom || undefined,
+            date_to: dateTo || undefined,
+            per_page: resolvedPerPage !== 15 ? resolvedPerPage : undefined,
+            page:
+              overrides?.page && overrides.page > 1
+                ? overrides.page
+                : undefined,
+          },
+        }),
+        {},
+        {
+          preserveState: true,
+          preserveScroll: true,
+          only: ['orders', 'counts', 'filters'],
+          onStart: () => setIsTableLoading(true),
+          onFinish: () => setIsTableLoading(false),
+        },
+      );
+    },
+    [
+      search,
+      status,
+      deliveryMethod,
+      pickupBranchId,
+      dateFrom,
+      dateTo,
+      currentPerPage,
+    ],
+  );
 
   const applyFilters = (overrideStatus?: string) => {
-    const targetStatus = overrideStatus !== undefined ? overrideStatus : status;
-
-    router.get(
-      index.url({
-        query: {
-          search: search || undefined,
-          status: targetStatus !== 'todos' ? targetStatus : undefined,
-          delivery_method:
-            deliveryMethod !== 'todos' ? deliveryMethod : undefined,
-          pickup_branch_id:
-            pickupBranchId !== 'all' ? pickupBranchId : undefined,
-          date_from: dateFrom || undefined,
-          date_to: dateTo || undefined,
-        },
-      }),
-      {},
-      { preserveState: true, preserveScroll: true },
-    );
+    visitOrders({ status: overrideStatus, page: 1 });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -144,30 +150,22 @@ export default function WarehouseOrdersIndex({
     setPickupBranchId('all');
     setDateFrom('');
     setDateTo('');
-    router.get(index.url(), {}, { preserveState: true, preserveScroll: true });
-  };
-
-  const changePage = (page: number) => {
     router.get(
       index.url({
-        query: {
-          page,
-          search: search || undefined,
-          status: status !== 'todos' ? status : undefined,
-          delivery_method:
-            deliveryMethod !== 'todos' ? deliveryMethod : undefined,
-          pickup_branch_id:
-            pickupBranchId !== 'all' ? pickupBranchId : undefined,
-          date_from: dateFrom || undefined,
-          date_to: dateTo || undefined,
-        },
+        query: currentPerPage !== 15 ? { per_page: currentPerPage } : {},
       }),
       {},
-      { preserveState: true, preserveScroll: true },
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['orders', 'counts', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
     );
   };
 
-  const handleStartPreparation = (order: Order) => {
+  const handleStartPreparation = useCallback((order: Order) => {
     setIsSubmitting(true);
     router.post(
       startPreparation.url(order.id),
@@ -177,7 +175,17 @@ export default function WarehouseOrdersIndex({
         onFinish: () => setIsSubmitting(false),
       },
     );
-  };
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createWarehouseOrderColumns({
+        isSubmitting,
+        onStartPreparation: handleStartPreparation,
+        onRequestDeliver: setDeliveringOrder,
+      }),
+    [isSubmitting, handleStartPreparation],
+  );
 
   const handleConfirmDeliver = () => {
     if (!deliveringOrder) {
@@ -427,173 +435,20 @@ export default function WarehouseOrdersIndex({
         </Card>
 
         {/* Tabla de Pedidos */}
-        <Card className="border bg-card shadow-xs">
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[110px]">N.º Pedido</TableHead>
-                  <TableHead>Fecha pago</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Modalidad / Destino</TableHead>
-                  <TableHead className="w-[140px]">Estado</TableHead>
-                  <TableHead className="text-center">Artículos</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="w-[200px] text-right">
-                    Acciones
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {orders.data.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      <Package className="mx-auto mb-2 size-8 text-muted-foreground/60" />
-                      <p className="font-medium">
-                        No se encontraron pedidos web
-                      </p>
-                      <p className="mt-1 text-xs">
-                        Ajustá los filtros o el término de búsqueda para ver más
-                        resultados.
-                      </p>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  orders.data.map((order) => (
-                    <TableRow key={order.id} className="hover:bg-muted/50">
-                      <TableCell className="font-mono font-medium">
-                        <Link
-                          href={show.url(order.id)}
-                          className="text-primary hover:underline"
-                        >
-                          #{order.formatted_number}
-                        </Link>
-                        {order.sale_id && (
-                          <div className="font-sans text-[11px] font-normal text-muted-foreground">
-                            Venta #{order.sale_id}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {order.paid_at_formatted ?? order.placed_at_formatted}
-                      </TableCell>
-                      <TableCell>
-                        <div className="font-medium text-foreground">
-                          {order.customer_name}
-                        </div>
-                        {order.customer_document && (
-                          <div className="text-xs text-muted-foreground">
-                            {order.customer_document}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
-                          <Badge
-                            variant="outline"
-                            className="text-xs font-normal"
-                          >
-                            {order.delivery_method === 'envio' ? (
-                              <Truck className="mr-1 size-3 text-primary" />
-                            ) : (
-                              <Package className="mr-1 size-3 text-primary" />
-                            )}
-                            {order.delivery_method_label}
-                          </Badge>
-                        </div>
-                        <div
-                          className="mt-1 max-w-[220px] truncate text-xs text-muted-foreground"
-                          title={order.destination}
-                        >
-                          {order.destination}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          className={`text-xs font-medium shadow-none ${
-                            statusBadgeClasses[order.status] ?? ''
-                          }`}
-                        >
-                          {order.status_label}
-                        </Badge>
-                        {order.prepared_by_name && (
-                          <div className="mt-1 text-[11px] text-muted-foreground">
-                            Prep: {order.prepared_by_name}
-                          </div>
-                        )}
-                        {order.delivered_by_name && (
-                          <div className="text-[11px] text-muted-foreground">
-                            Entr: {order.delivered_by_name}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-center font-medium">
-                        {order.items_count}
-                      </TableCell>
-                      <TableCell className="text-right font-medium text-foreground">
-                        {order.formatted_total_amount}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            asChild
-                            variant="ghost"
-                            size="sm"
-                            className="size-8 p-0"
-                            title="Ver hoja de preparación"
-                          >
-                            <Link href={show.url(order.id)}>
-                              <Eye className="size-4" />
-                            </Link>
-                          </Button>
-
-                          {order.can_start_preparation && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => handleStartPreparation(order)}
-                              disabled={isSubmitting}
-                              className="gap-1 border-info-fg/25 text-xs font-medium text-foreground hover:bg-info-bg hover:text-info-fg"
-                            >
-                              <Package className="size-3.5" />
-                              Preparar
-                            </Button>
-                          )}
-
-                          {order.can_deliver && (
-                            <Button
-                              size="sm"
-                              onClick={() => setDeliveringOrder(order)}
-                              disabled={isSubmitting}
-                              className="gap-1 bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90"
-                            >
-                              <CheckCircle2 className="size-3.5" />
-                              {order.delivery_method === 'envio'
-                                ? 'Despachar'
-                                : 'Entregar'}
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-
-        {/* Paginación */}
-        <TablePagination
-          currentPage={orders.current_page}
-          totalPages={orders.last_page}
-          totalItems={orders.total}
-          pageSize={orders.per_page}
-          onPageChange={changePage}
+        <DataTable
+          tableId="ecommerce-warehouse-orders"
+          columns={columns}
+          data={orders.data}
+          getRowId={(row) => String(row.id)}
           entityName="pedidos web"
+          emptyMessage="No se encontraron pedidos web para los filtros seleccionados."
+          isLoading={isTableLoading}
+          serverPagination={{
+            meta: orders,
+            pageSizeOptions: PAGE_SIZE_OPTIONS,
+            onPageChange: (page) => visitOrders({ page }),
+            onPageSizeChange: (per_page) => visitOrders({ per_page, page: 1 }),
+          }}
         />
 
         {/* Modal de confirmación de entrega / despacho */}

@@ -6,7 +6,14 @@ import type {
   SortingState,
   Updater,
 } from '@tanstack/react-table';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
   Table,
@@ -53,6 +60,8 @@ export type DataTableProps<TData extends RowData> = {
   getRowId?: (row: TData, index: number) => string;
   /** Optional custom className resolver per row. */
   getRowClassName?: (row: TData) => string | undefined;
+  /** Optional expandable sub-row renderer (rendered inside a full-width TableRow right below the row). */
+  renderSubRow?: (row: TData) => ReactNode;
   /** Left-side toolbar slot (search input, filters, etc.). */
   toolbar?: ReactNode;
   /** Right-side toolbar actions (e.g. primary CTA button), rendered next to the View menu. */
@@ -91,6 +100,7 @@ export function DataTable<TData extends RowData>({
   data,
   getRowId,
   getRowClassName,
+  renderSubRow,
   toolbar,
   toolbarActions,
   emptyMessage = 'No se encontraron registros.',
@@ -420,43 +430,58 @@ export function DataTable<TData extends RowData>({
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => (
-                <TableRow
-                  key={row.id}
-                  className={cn(
-                    'group/row border-t border-border bg-card transition-colors hover:bg-muted/50',
-                    getRowClassName?.(row.original),
-                  )}
-                >
-                  {row.getVisibleCells().map((cell) => {
-                    const meta = getColumnMeta(cell.column.columnDef.meta);
-                    const isStickyRight = Boolean(meta?.stickyRight);
+              rows.map((row) => {
+                const subRowContent = renderSubRow?.(row.original);
 
-                    return (
-                      <TableCell
-                        key={cell.id}
-                        style={{
-                          width: `var(--col-${cell.column.id}-size)`,
-                        }}
-                        className={cn(
-                          'truncate px-3 align-middle',
-                          isCompact ? 'py-1.5 text-xs' : 'py-3 text-sm',
-                          meta?.align === 'right' && 'text-right',
-                          meta?.align === 'center' && 'text-center',
-                          isStickyRight &&
-                            'sticky right-0 z-10 overflow-visible bg-card group-hover/row:bg-secondary',
-                          isStickyRight &&
-                            hasHorizontalOverflow &&
-                            'border-l border-border/80 shadow-[-8px_0_14px_-8px_oklch(40%_0.02_75_/_0.14)] dark:shadow-[-8px_0_14px_-8px_oklch(8%_0_0_/_0.45)]',
-                          meta?.cellClassName,
-                        )}
-                      >
-                        <table.FlexRender cell={cell} />
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              ))
+                return (
+                  <Fragment key={row.id}>
+                    <TableRow
+                      className={cn(
+                        'group/row border-t border-border bg-card transition-colors hover:bg-muted/50',
+                        getRowClassName?.(row.original),
+                      )}
+                    >
+                      {row.getVisibleCells().map((cell) => {
+                        const meta = getColumnMeta(cell.column.columnDef.meta);
+                        const isStickyRight = Boolean(meta?.stickyRight);
+
+                        return (
+                          <TableCell
+                            key={cell.id}
+                            style={{
+                              width: `var(--col-${cell.column.id}-size)`,
+                            }}
+                            className={cn(
+                              'truncate px-3 align-middle',
+                              isCompact ? 'py-1.5 text-xs' : 'py-3 text-sm',
+                              meta?.align === 'right' && 'text-right',
+                              meta?.align === 'center' && 'text-center',
+                              isStickyRight &&
+                                'sticky right-0 z-10 overflow-visible bg-card group-hover/row:bg-secondary',
+                              isStickyRight &&
+                                hasHorizontalOverflow &&
+                                'border-l border-border/80 shadow-[-8px_0_14px_-8px_oklch(40%_0.02_75_/_0.14)] dark:shadow-[-8px_0_14px_-8px_oklch(8%_0_0_/_0.45)]',
+                              meta?.cellClassName,
+                            )}
+                          >
+                            <table.FlexRender cell={cell} />
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                    {subRowContent && (
+                      <TableRow className="border-t border-border bg-muted/20 hover:bg-muted/20">
+                        <TableCell
+                          colSpan={Math.max(1, visibleColumnsCount)}
+                          className="p-4 whitespace-normal"
+                        >
+                          {subRowContent}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                );
+              })
             )}
           </TableBody>
         </Table>

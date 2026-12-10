@@ -1,18 +1,9 @@
 import { Head, Link, router } from '@inertiajs/react';
-import {
-  Download,
-  Eye,
-  FileText,
-  Filter,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Search,
-} from 'lucide-react';
-import { useState } from 'react';
+import { Filter, Plus, RotateCcw, Search } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -24,34 +15,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { formatCurrency } from '@/lib/utils';
 import { panel } from '@/routes';
-import { create, edit, index, pdf, show } from '@/routes/purchasing/orders';
+import { create, index } from '@/routes/purchasing/orders';
 import type { BreadcrumbItem } from '@/types';
+import { createPurchaseOrderColumns } from './columns';
 
 type Order = App.Data.Purchasing.PurchaseOrderListData;
 type SupplierOption = App.Data.Purchasing.SupplierOptionData;
 type WarehouseOption = App.Data.Purchasing.PurchaseOrderWarehouseOptionData;
 type StatusOption = { value: string; label: string };
 
-type PaginationProps = {
-  data: Order[];
-  current_page: number;
-  last_page: number;
-  per_page: number;
-  total: number;
-};
+const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100] as const;
 
 type Props = {
-  orders: PaginationProps;
+  orders: ServerPaginatedData<Order>;
   suppliers: SupplierOption[];
   warehouses: WarehouseOption[];
   statuses: StatusOption[];
@@ -62,16 +39,8 @@ type Props = {
     status: string;
     date_from: string;
     date_to: string;
+    per_page?: number;
   };
-};
-
-const statusClasses: Record<string, string> = {
-  borrador:
-    'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300',
-  emitida:
-    'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300',
-  cancelada:
-    'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300',
 };
 
 export default function PurchaseOrdersIndex({
@@ -87,8 +56,14 @@ export default function PurchaseOrdersIndex({
   const [status, setStatus] = useState(filters.status ?? 'all');
   const [dateFrom, setDateFrom] = useState(filters.date_from ?? '');
   const [dateTo, setDateTo] = useState(filters.date_to ?? '');
+  const [isTableLoading, setIsTableLoading] = useState(false);
 
-  const applyFilters = () => {
+  const columns = useMemo(() => createPurchaseOrderColumns(), []);
+  const currentPerPage = filters.per_page ?? orders.per_page;
+
+  const visitOrders = (page?: number, perPage?: number) => {
+    const resolvedPerPage = perPage ?? currentPerPage;
+
     router.get(
       index.url({
         query: {
@@ -98,12 +73,22 @@ export default function PurchaseOrdersIndex({
           status: status !== 'all' ? status : undefined,
           date_from: dateFrom || undefined,
           date_to: dateTo || undefined,
+          per_page: resolvedPerPage !== 15 ? resolvedPerPage : undefined,
+          page: page && page > 1 ? page : undefined,
         },
       }),
       {},
-      { preserveState: true, preserveScroll: true },
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['orders', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
     );
   };
+
+  const applyFilters = () => visitOrders(1);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
@@ -118,24 +103,18 @@ export default function PurchaseOrdersIndex({
     setStatus('all');
     setDateFrom('');
     setDateTo('');
-    router.get(index.url(), {}, { preserveState: true, preserveScroll: true });
-  };
-
-  const changePage = (page: number) => {
     router.get(
       index.url({
-        query: {
-          page,
-          search: search || undefined,
-          supplier_id: supplierId !== 'all' ? supplierId : undefined,
-          warehouse_id: warehouseId !== 'all' ? warehouseId : undefined,
-          status: status !== 'all' ? status : undefined,
-          date_from: dateFrom || undefined,
-          date_to: dateTo || undefined,
-        },
+        query: currentPerPage !== 15 ? { per_page: currentPerPage } : {},
       }),
       {},
-      { preserveState: true, preserveScroll: true },
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['orders', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
     );
   };
 
@@ -276,123 +255,20 @@ export default function PurchaseOrdersIndex({
         </Card>
 
         {/* Tabla */}
-        <div className="rounded-lg border bg-card shadow-xs">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nro. de orden</TableHead>
-                <TableHead>Proveedor</TableHead>
-                <TableHead>Depósito destino</TableHead>
-                <TableHead>Fecha emisión</TableHead>
-                <TableHead>Entrega esperada</TableHead>
-                <TableHead className="text-center">Artículos</TableHead>
-                <TableHead className="text-right">Total pactado</TableHead>
-                <TableHead className="text-center">Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {orders.data.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={9}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    <FileText className="mx-auto mb-2 size-8 opacity-40" />
-                    No se encontraron órdenes de compra registradas.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                orders.data.map((order) => (
-                  <TableRow key={order.id} className="hover:bg-muted/50">
-                    <TableCell className="font-mono font-bold">
-                      <Link
-                        href={show.url({ purchase_order: order.id })}
-                        className="text-primary hover:underline"
-                      >
-                        {order.order_number}
-                      </Link>
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      {order.supplier_name}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {order.warehouse_name}
-                    </TableCell>
-                    <TableCell>{order.issue_date_formatted}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {order.expected_delivery_date_formatted ?? 'A convenir'}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <span className="inline-flex size-6 items-center justify-center rounded-full bg-muted text-xs font-semibold">
-                        {order.items_count}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-right font-medium">
-                      {formatCurrency(order.total_amount)}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Badge
-                        variant="outline"
-                        className={statusClasses[order.status] ?? ''}
-                      >
-                        {order.status_label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          asChild
-                          title="Ver detalle de la orden"
-                        >
-                          <Link href={show.url({ purchase_order: order.id })}>
-                            <Eye className="size-4" />
-                          </Link>
-                        </Button>
-                        {order.can_edit && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            asChild
-                            title="Editar borrador"
-                          >
-                            <Link href={edit.url({ purchase_order: order.id })}>
-                              <Pencil className="size-4" />
-                            </Link>
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          asChild
-                          title="Descargar PDF"
-                        >
-                          <a
-                            href={pdf.url({ purchase_order: order.id })}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            <Download className="size-4" />
-                          </a>
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        <TablePagination
-          currentPage={orders.current_page}
-          totalPages={orders.last_page}
-          totalItems={orders.total}
-          pageSize={orders.per_page}
-          onPageChange={changePage}
+        <DataTable
+          tableId="purchasing-orders"
+          columns={columns}
+          data={orders.data}
+          getRowId={(row) => String(row.id)}
           entityName="órdenes de compra"
+          emptyMessage="No se encontraron órdenes de compra registradas."
+          isLoading={isTableLoading}
+          serverPagination={{
+            meta: orders,
+            pageSizeOptions: PAGE_SIZE_OPTIONS,
+            onPageChange: (page) => visitOrders(page),
+            onPageSizeChange: (perPage) => visitOrders(1, perPage),
+          }}
         />
       </div>
     </>

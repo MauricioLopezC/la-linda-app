@@ -35,13 +35,21 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PaymentOrderController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 25, 50, 100];
+
     /**
      * Display a paginated list of payment orders and egresses with filters.
      */
     public function index(ListPaymentOrdersRequest $request, ListPaymentOrders $action): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 25);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 25;
+
         $filters = $request->validated();
-        $result = $action->handle($filters);
+        $result = $action->handle($filters, $perPage);
 
         $suppliers = Supplier::query()
             ->select(['id', 'business_name', 'tax_id'])
@@ -72,6 +80,7 @@ class PaymentOrderController extends Controller
                 'status' => (string) ($filters['status'] ?? ''),
                 'date_from' => (string) ($filters['date_from'] ?? ''),
                 'date_to' => (string) ($filters['date_to'] ?? ''),
+                'per_page' => $perPage,
             ],
         ]);
     }

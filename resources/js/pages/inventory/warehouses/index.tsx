@@ -1,16 +1,15 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Pencil, Plus, Power, Search } from 'lucide-react';
-import { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   store,
   toggleStatus,
   update,
 } from '@/actions/App/Http/Controllers/Inventory/WarehouseController';
+import { DataTable } from '@/components/data-table';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -29,16 +28,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { panel } from '@/routes';
 import type { BreadcrumbItem } from '@/types';
+import { createWarehouseColumns } from './columns';
 
 type Warehouse = App.Data.Inventory.WarehouseData;
 type Branch = App.Data.Organization.BranchData;
@@ -57,8 +49,6 @@ export default function WarehousesIndex({
   const [editingWarehouse, setEditingWarehouse] = useState<Warehouse | null>(
     null,
   );
-  const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 10;
 
   const createForm = useForm({
     name: '',
@@ -75,20 +65,14 @@ export default function WarehousesIndex({
   });
 
   const normalizedSearch = searchTerm.trim().toLowerCase();
-  const filteredWarehouses = warehouses.filter(
-    (warehouse) =>
-      warehouse.name.toLowerCase().includes(normalizedSearch) ||
-      warehouse.branch_name.toLowerCase().includes(normalizedSearch),
-  );
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredWarehouses.length / PAGE_SIZE),
-  );
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedWarehouses = filteredWarehouses.slice(
-    (safeCurrentPage - 1) * PAGE_SIZE,
-    safeCurrentPage * PAGE_SIZE,
+  const filteredWarehouses = useMemo(
+    () =>
+      warehouses.filter(
+        (warehouse) =>
+          warehouse.name.toLowerCase().includes(normalizedSearch) ||
+          warehouse.branch_name.toLowerCase().includes(normalizedSearch),
+      ),
+    [warehouses, normalizedSearch],
   );
 
   const handleOpenCreate = () => {
@@ -112,16 +96,20 @@ export default function WarehousesIndex({
     });
   };
 
-  const handleOpenEdit = (warehouse: Warehouse) => {
-    setEditingWarehouse(warehouse);
-    editForm.setData({
-      name: warehouse.name,
-      branch_id: String(warehouse.branch_id),
-      is_online_channel: warehouse.is_online_channel,
-      is_active: warehouse.is_active,
-    });
-    editForm.clearErrors();
-  };
+  const handleOpenEdit = useCallback(
+    (warehouse: Warehouse) => {
+      setEditingWarehouse(warehouse);
+      editForm.setData({
+        name: warehouse.name,
+        branch_id: String(warehouse.branch_id),
+        is_online_channel: warehouse.is_online_channel,
+        is_active: warehouse.is_active,
+      });
+      editForm.clearErrors();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,7 +130,7 @@ export default function WarehousesIndex({
     });
   };
 
-  const handleToggleStatus = (warehouse: Warehouse) => {
+  const handleToggleStatus = useCallback((warehouse: Warehouse) => {
     router.patch(
       toggleStatus.url({ warehouse: warehouse.id }),
       {},
@@ -159,7 +147,16 @@ export default function WarehousesIndex({
         },
       },
     );
-  };
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createWarehouseColumns({
+        onEdit: handleOpenEdit,
+        onToggleStatus: handleToggleStatus,
+      }),
+    [handleOpenEdit, handleToggleStatus],
+  );
 
   return (
     <>
@@ -173,103 +170,36 @@ export default function WarehousesIndex({
           />
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar depósito por nombre o sucursal..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-9"
-            />
-          </div>
-
-          <Button onClick={handleOpenCreate} disabled={branches.length === 0}>
-            <Plus className="mr-1.5 size-4" />
-            Nuevo Depósito
-          </Button>
-        </div>
-
         {branches.length === 0 && (
           <p className="text-sm text-muted-foreground">
             Primero registrá al menos una sucursal para poder crear depósitos.
           </p>
         )}
 
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nombre</TableHead>
-                <TableHead>Sucursal</TableHead>
-                <TableHead>Canal Online</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredWarehouses.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-12 text-center text-muted-foreground"
-                  >
-                    No se encontraron depósitos registrados.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                paginatedWarehouses.map((warehouse) => (
-                  <TableRow key={warehouse.id}>
-                    <TableCell className="font-medium">
-                      {warehouse.name}
-                    </TableCell>
-                    <TableCell>{warehouse.branch_name}</TableCell>
-                    <TableCell>
-                      {warehouse.is_online_channel ? (
-                        <Badge>Canal Online</Badge>
-                      ) : (
-                        '—'
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={warehouse.is_active ? 'default' : 'secondary'}
-                      >
-                        {warehouse.is_active ? 'Activo' : 'Inactivo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleOpenEdit(warehouse)}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleToggleStatus(warehouse)}
-                      >
-                        <Power className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        <TablePagination
-          currentPage={safeCurrentPage}
-          totalPages={totalPages}
-          totalItems={filteredWarehouses.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setCurrentPage}
+        <DataTable
+          tableId="inventory-warehouses"
+          columns={columns}
+          data={filteredWarehouses}
+          getRowId={(row) => String(row.id)}
           entityName="depósitos"
+          emptyMessage="No se encontraron depósitos registrados."
+          toolbar={
+            <div className="relative max-w-sm min-w-[220px] flex-1">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Buscar depósito por nombre o sucursal..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-9"
+              />
+            </div>
+          }
+          toolbarActions={
+            <Button onClick={handleOpenCreate} disabled={branches.length === 0}>
+              <Plus className="mr-1.5 size-4" />
+              Nuevo Depósito
+            </Button>
+          }
         />
       </div>
 

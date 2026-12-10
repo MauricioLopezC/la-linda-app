@@ -33,8 +33,16 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class PurchaseOrderController extends Controller
 {
+    /** @var list<int> */
+    private const ALLOWED_PER_PAGE = [10, 15, 25, 50, 100];
+
     public function index(Request $request): Response
     {
+        $requestedPerPage = (int) $request->query('per_page', 15);
+        $perPage = in_array($requestedPerPage, self::ALLOWED_PER_PAGE, true)
+            ? $requestedPerPage
+            : 15;
+
         $orders = PurchaseOrder::query()
             ->with(['supplier:id,business_name', 'warehouse:id,name'])
             ->withCount('items')
@@ -65,7 +73,7 @@ class PurchaseOrderController extends Controller
             })
             ->orderByDesc('issue_date')
             ->orderByDesc('id')
-            ->paginate(15)
+            ->paginate($perPage)
             ->withQueryString();
 
         $suppliers = Supplier::query()->active()->orderBy('business_name')->get();
@@ -83,6 +91,7 @@ class PurchaseOrderController extends Controller
                 'status' => (string) $request->input('status', 'all'),
                 'date_from' => (string) $request->input('date_from', ''),
                 'date_to' => (string) $request->input('date_to', ''),
+                'per_page' => $perPage,
             ],
         ]);
     }

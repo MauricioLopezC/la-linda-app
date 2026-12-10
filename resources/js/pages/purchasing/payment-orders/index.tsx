@@ -1,22 +1,18 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
-  ChevronDown,
-  ChevronRight,
   Download,
   FileSpreadsheet,
   FileText,
   Filter,
   Plus,
-  Receipt,
   RotateCcw,
   Search,
   Wallet,
 } from 'lucide-react';
-import { Fragment, useState } from 'react';
-import { pdf } from '@/actions/App/Http/Controllers/Purchasing/PaymentOrderController';
+import { useCallback, useMemo, useState } from 'react';
+import { DataTable } from '@/components/data-table';
+import type { ServerPaginatedData } from '@/components/data-table';
 import Heading from '@/components/heading';
-import TablePagination from '@/components/table-pagination';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -47,6 +43,7 @@ import { panel } from '@/routes';
 import { create, index } from '@/routes/purchasing/payment-orders';
 import { csv, excel } from '@/routes/purchasing/payment-orders/export';
 import type { BreadcrumbItem } from '@/types';
+import { createPaymentOrderColumns } from './columns';
 
 type PaymentOrder = App.Data.Purchasing.PaymentOrderListData;
 type SupplierOption = App.Data.Purchasing.SupplierOptionData;
@@ -54,13 +51,7 @@ type PaymentMethodOption = App.Data.Sales.PaymentMethodData;
 type Option = App.Data.Purchasing.SupplierVoucherOptionData;
 
 type Props = {
-  orders: {
-    data: PaymentOrder[];
-    current_page: number;
-    last_page: number;
-    per_page: number;
-    total: number;
-  };
+  orders: ServerPaginatedData<PaymentOrder>;
   suppliers: SupplierOption[];
   paymentMethods: PaymentMethodOption[];
   voucherTypes: Option[];
@@ -74,12 +65,8 @@ type Props = {
     status: string;
     date_from: string;
     date_to: string;
+    per_page?: number;
   };
-};
-
-const statusClasses: Record<string, string> = {
-  emitida: 'border-success-fg/30 bg-success-bg text-success-fg',
-  anulada: 'border-error-fg/30 bg-error-bg text-error-fg',
 };
 
 export default function PaymentOrdersIndex({
@@ -100,36 +87,62 @@ export default function PaymentOrdersIndex({
   const [status, setStatus] = useState(filters.status || 'all');
   const [dateFrom, setDateFrom] = useState(filters.date_from);
   const [dateTo, setDateTo] = useState(filters.date_to);
+  const [isTableLoading, setIsTableLoading] = useState(false);
 
   // Expanded rows state
   const [expandedOrders, setExpandedOrders] = useState<Record<number, boolean>>(
     {},
   );
 
-  const toggleExpand = (orderId: number) => {
+  const toggleExpand = useCallback((orderId: number) => {
     setExpandedOrders((prev) => ({
       ...prev,
       [orderId]: !prev[orderId],
     }));
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createPaymentOrderColumns({
+        expandedOrders,
+        onToggleExpand: toggleExpand,
+      }),
+    [expandedOrders, toggleExpand],
+  );
+
+  const currentPerPage = filters.per_page ?? orders.per_page;
+
+  const queryParams = (page?: number, perPage?: number) => {
+    const resolvedPerPage = perPage ?? currentPerPage;
+
+    return {
+      page: page && page > 1 ? page : undefined,
+      per_page: resolvedPerPage !== 25 ? resolvedPerPage : undefined,
+      search: search || undefined,
+      supplier_id: supplierId === 'all' ? undefined : supplierId,
+      payment_method_id:
+        paymentMethodId === 'all' ? undefined : paymentMethodId,
+      voucher_type: voucherType === 'all' ? undefined : voucherType,
+      status: status === 'all' ? undefined : status,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+    };
   };
 
-  const queryParams = (page?: number) => ({
-    page,
-    search: search || undefined,
-    supplier_id: supplierId === 'all' ? undefined : supplierId,
-    payment_method_id: paymentMethodId === 'all' ? undefined : paymentMethodId,
-    voucher_type: voucherType === 'all' ? undefined : voucherType,
-    status: status === 'all' ? undefined : status,
-    date_from: dateFrom || undefined,
-    date_to: dateTo || undefined,
-  });
-
-  const applyFilters = () =>
+  const visitOrders = (page?: number, perPage?: number) =>
     router.get(
-      index.url({ query: queryParams() }),
+      index.url({ query: queryParams(page, perPage) }),
       {},
-      { preserveState: true, preserveScroll: true },
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['orders', 'totalEgresses', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
     );
+
+  const applyFilters = () => visitOrders(1);
 
   const resetFilters = () => {
     setSearch('');
@@ -139,7 +152,19 @@ export default function PaymentOrdersIndex({
     setStatus('all');
     setDateFrom('');
     setDateTo('');
-    router.get(index.url(), {}, { preserveState: true, preserveScroll: true });
+    router.get(
+      index.url({
+        query: currentPerPage !== 25 ? { per_page: currentPerPage } : {},
+      }),
+      {},
+      {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['orders', 'totalEgresses', 'filters'],
+        onStart: () => setIsTableLoading(true),
+        onFinish: () => setIsTableLoading(false),
+      },
+    );
   };
 
   return (
@@ -307,202 +332,97 @@ export default function PaymentOrdersIndex({
         </Card>
 
         {/* Orders Table */}
-        <div className="overflow-hidden rounded-xl border border-sidebar-border bg-card shadow-sm">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-10"></TableHead>
-                <TableHead>N° Orden</TableHead>
-                <TableHead>Fecha</TableHead>
-                <TableHead>Proveedor</TableHead>
-                <TableHead>Medios de Pago</TableHead>
-                <TableHead className="text-right">Importe Total</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {orders.data.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-14 text-center">
-                    <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                      <Receipt className="size-8" />
-                      <span>
-                        No se encontraron órdenes de pago para los filtros
-                        seleccionados.
-                      </span>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                orders.data.map((order) => {
-                  const isExpanded = !!expandedOrders[order.id];
-
-                  return (
-                    <Fragment key={order.id}>
-                      <TableRow className="transition-colors hover:bg-muted/40">
-                        <TableCell className="w-10 pl-4">
-                          <button
-                            type="button"
-                            onClick={() => toggleExpand(order.id)}
-                            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                            aria-label={
-                              isExpanded
-                                ? 'Ocultar comprobantes'
-                                : 'Ver comprobantes afectados'
-                            }
-                          >
-                            {isExpanded ? (
-                              <ChevronDown className="size-4 text-primary" />
-                            ) : (
-                              <ChevronRight className="size-4" />
-                            )}
-                          </button>
-                        </TableCell>
-                        <TableCell className="font-mono font-semibold">
-                          {order.order_number}
-                        </TableCell>
-                        <TableCell>{order.date_formatted}</TableCell>
-                        <TableCell className="font-medium">
-                          {order.supplier_name}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {order.payment_methods_summary}
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-semibold">
-                          {formatCurrency(order.total_amount)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={statusClasses[order.status] ?? ''}
-                          >
-                            {order.status_label}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => toggleExpand(order.id)}
-                              className="text-xs"
-                            >
-                              {isExpanded ? 'Ocultar' : 'Detalle'}
-                            </Button>
-                            <Button variant="ghost" size="icon" asChild>
-                              <a
-                                href={pdf.url(order.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Descargar PDF"
-                              >
-                                <FileText className="size-4 text-muted-foreground" />
-                              </a>
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-
-                      {/* Expanded Details Row */}
-                      {isExpanded && (
-                        <TableRow className="bg-muted/20 hover:bg-muted/20">
-                          <TableCell colSpan={8} className="p-4 pl-12">
-                            <div className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-2xs">
-                              <h4 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                                Comprobantes afectados por esta orden de pago (
-                                {order.items.length})
-                              </h4>
-                              {order.items.length === 0 ? (
-                                <p className="text-sm text-muted-foreground italic">
-                                  No hay comprobantes asociados registrados.
-                                </p>
-                              ) : (
-                                <div className="overflow-hidden rounded-md border border-border">
-                                  <Table>
-                                    <TableHeader className="bg-muted/40 text-xs">
-                                      <TableRow>
-                                        <TableHead>Tipo</TableHead>
-                                        <TableHead>Comprobante</TableHead>
-                                        <TableHead className="text-right">
-                                          Importe Imputado
-                                        </TableHead>
-                                      </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                      {order.items.map((item) => (
-                                        <TableRow key={item.id}>
-                                          <TableCell className="text-sm">
-                                            {item.voucher_type_label}
-                                          </TableCell>
-                                          <TableCell className="font-mono text-sm">
-                                            {item.voucher_number}
-                                          </TableCell>
-                                          <TableCell className="text-right font-mono text-sm font-medium">
-                                            {formatCurrency(
-                                              item.amount_applied,
-                                            )}
-                                          </TableCell>
-                                        </TableRow>
-                                      ))}
-                                    </TableBody>
-                                  </Table>
-                                </div>
-                              )}
-
-                              {/* Payment Methods Breakdown */}
-                              {order.methods.length > 0 && (
-                                <div className="pt-2">
-                                  <h4 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                                    Desglose de medios de pago
-                                  </h4>
-                                  <div className="flex flex-wrap gap-2">
-                                    {order.methods.map((method) => (
-                                      <div
-                                        key={method.id}
-                                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                                      >
-                                        <span className="font-medium">
-                                          {method.payment_method_name}:
-                                        </span>
-                                        <span className="font-mono">
-                                          {formatCurrency(method.amount)}
-                                        </span>
-                                        {method.reference && (
-                                          <span className="text-muted-foreground">
-                                            ({method.reference})
-                                          </span>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </Fragment>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-          <TablePagination
-            currentPage={orders.current_page}
-            totalPages={orders.last_page}
-            totalItems={orders.total}
-            pageSize={orders.per_page}
-            onPageChange={(page) =>
-              router.get(
-                index.url({ query: queryParams(page) }),
-                {},
-                { preserveState: true, preserveScroll: true },
-              )
+        <DataTable
+          tableId="purchasing-payment-orders"
+          columns={columns}
+          data={orders.data}
+          getRowId={(row) => String(row.id)}
+          entityName="órdenes de pago"
+          emptyMessage="No se encontraron órdenes de pago para los filtros seleccionados."
+          isLoading={isTableLoading}
+          serverPagination={{
+            meta: orders,
+            onPageChange: (page) => visitOrders(page),
+            onPageSizeChange: (perPage) => visitOrders(1, perPage),
+          }}
+          renderSubRow={(order) => {
+            if (!expandedOrders[order.id]) {
+              return null;
             }
-            entityName="órdenes de pago"
-          />
-        </div>
+
+            return (
+              <div className="space-y-3 rounded-lg border border-border bg-card p-4 shadow-2xs">
+                <h4 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  Comprobantes afectados por esta orden de pago (
+                  {order.items.length})
+                </h4>
+                {order.items.length === 0 ? (
+                  <p className="text-sm text-muted-foreground italic">
+                    No hay comprobantes asociados registrados.
+                  </p>
+                ) : (
+                  <div className="overflow-hidden rounded-md border border-border">
+                    <Table>
+                      <TableHeader className="bg-muted/40 text-xs">
+                        <TableRow>
+                          <TableHead>Tipo</TableHead>
+                          <TableHead>Comprobante</TableHead>
+                          <TableHead className="text-right">
+                            Importe Imputado
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {order.items.map((item) => (
+                          <TableRow key={item.id}>
+                            <TableCell className="text-sm">
+                              {item.voucher_type_label}
+                            </TableCell>
+                            <TableCell className="font-mono text-sm">
+                              {item.voucher_number}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-sm font-medium">
+                              {formatCurrency(item.amount_applied)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+
+                {/* Payment Methods Breakdown */}
+                {order.methods.length > 0 && (
+                  <div className="pt-2">
+                    <h4 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                      Desglose de medios de pago
+                    </h4>
+                    <div className="flex flex-wrap gap-2">
+                      {order.methods.map((method) => (
+                        <div
+                          key={method.id}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                        >
+                          <span className="font-medium">
+                            {method.payment_method_name}:
+                          </span>
+                          <span className="font-mono">
+                            {formatCurrency(method.amount)}
+                          </span>
+                          {method.reference && (
+                            <span className="text-muted-foreground">
+                              ({method.reference})
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          }}
+        />
       </div>
     </>
   );
