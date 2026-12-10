@@ -10,7 +10,6 @@ import {
   PackageSearch,
   Plus,
   Search,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Tag,
@@ -37,7 +36,12 @@ import { login } from '@/routes';
 import { home, register as storeRegister } from '@/routes/tienda';
 import * as cartRoutes from '@/routes/tienda/cart';
 import type { BreadcrumbItem } from '@/types';
-import { CatalogFilters } from './components/catalog-filters';
+import {
+  CatalogFiltersSidebar,
+  CatalogToolbar,
+} from './components/catalog-filters';
+
+const numberFormatter = new Intl.NumberFormat('es-AR');
 
 type Article = App.Data.Ecommerce.OnlineCatalogArticleData;
 type Category = App.Data.Catalog.CategoryData;
@@ -84,8 +88,8 @@ function ArticleCardImage({
       <img
         src={src}
         alt={alt}
-        className={`size-full object-cover transition-transform duration-300 ${
-          size === 'card' ? 'group-hover:scale-105' : ''
+        className={`size-full object-contain transition-transform duration-300 ${
+          size === 'card' ? 'p-3 group-hover:scale-105' : 'p-4'
         }`}
         loading="lazy"
         onError={() => setHasError(true)}
@@ -136,8 +140,13 @@ function ArticleCard({
 
   return (
     <div className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-      {/* Image Area */}
-      <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden border-b border-border bg-muted/20 select-none">
+      {/* Clickable Image Area */}
+      <button
+        type="button"
+        onClick={() => onPreview(article)}
+        aria-label={`Ver detalles de ${article.description}`}
+        className="relative flex aspect-[4/3] w-full cursor-pointer items-center justify-center overflow-hidden border-b border-border bg-white text-left select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset dark:bg-muted/20"
+      >
         <ArticleCardImage
           key={article.id}
           src={article.image_url}
@@ -145,81 +154,68 @@ function ArticleCard({
           size="card"
         />
 
-        {/* Top-left Badges Stack (constrained away from Quick View button) */}
-        <div className="pointer-events-none absolute top-3 right-13 left-3 flex flex-col items-start gap-1.5">
-          <Badge
-            variant="secondary"
-            title={article.category_name}
-            className="pointer-events-auto max-w-full border border-border/60 bg-background/90 text-xs font-normal backdrop-blur-xs"
-          >
-            <span className="truncate">{article.category_name}</span>
-          </Badge>
-
-          {article.is_particular_price && (
-            <Badge className="pointer-events-auto max-w-full gap-1 bg-primary text-[10px] font-medium text-primary-foreground shadow-xs">
+        {article.is_particular_price && (
+          <div className="pointer-events-none absolute top-2.5 right-12 left-2.5 flex items-start">
+            <Badge className="max-w-full gap-1 bg-primary text-[10px] font-medium text-primary-foreground shadow-xs">
               <Tag className="size-2.5 shrink-0" />
               <span className="truncate">Precio preferencial</span>
             </Badge>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Quick View Button (Magnifying Glass) */}
-        <Button
-          type="button"
-          variant="secondary"
-          size="icon"
-          onClick={() => onPreview(article)}
-          title="Ver información del producto"
-          aria-label="Ver detalles del producto"
-          className="absolute top-3 right-3 size-8 rounded-full border border-border/60 bg-background/90 text-muted-foreground shadow-xs backdrop-blur-xs hover:bg-background hover:text-foreground"
+        {/* Quick View Visual Indicator */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-full border border-border/60 bg-background/85 text-muted-foreground shadow-xs backdrop-blur-xs transition-colors group-hover:bg-background group-hover:text-foreground"
         >
-          <Search className="size-4" />
-        </Button>
-      </div>
+          <Search className="size-3.5" />
+        </span>
+      </button>
 
       {/* Article Info Body */}
-      <div className="flex min-w-0 flex-1 flex-col justify-between gap-3 p-4">
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3.5">
         <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            {article.brand_name ? (
-              <span
-                title={article.brand_name}
-                className="min-w-0 truncate text-xs font-semibold tracking-wider text-muted-foreground uppercase"
-              >
-                {article.brand_name}
-              </span>
-            ) : (
-              <span className="text-xs text-transparent select-none">-</span>
-            )}
-            {article.availability_status === 'sin_stock' ? (
-              <Badge
-                variant="destructive"
-                className="text-[10px] font-semibold"
-              >
-                Sin stock
-              </Badge>
-            ) : article.availability_status === 'ultimas_unidades' ? (
-              <Badge
-                variant="outline"
-                className="border-amber-500/40 bg-amber-500/10 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-              >
-                Últimas unidades
-              </Badge>
-            ) : (
-              <Badge
-                variant="outline"
-                className="border-emerald-500/40 bg-emerald-500/10 text-[10px] font-medium text-emerald-700 dark:text-emerald-400"
-              >
-                Disponible
-              </Badge>
-            )}
-          </div>
-          <h3
-            className="line-clamp-2 min-h-[2.75rem] cursor-pointer text-base leading-snug font-bold [overflow-wrap:anywhere] text-foreground transition-colors hover:text-primary"
-            title={article.description}
-            onClick={() => onPreview(article)}
-          >
-            {article.description}
+          {(article.brand_name ||
+            article.availability_status !== 'disponible') && (
+            <div className="flex min-h-4 items-center justify-between gap-2">
+              {article.brand_name ? (
+                <span
+                  title={article.brand_name}
+                  className="min-w-0 truncate text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                >
+                  {article.brand_name}
+                </span>
+              ) : (
+                <span className="text-[11px] text-transparent select-none">
+                  -
+                </span>
+              )}
+              {article.availability_status === 'sin_stock' ? (
+                <Badge
+                  variant="destructive"
+                  className="shrink-0 text-[10px] font-semibold"
+                >
+                  Sin stock
+                </Badge>
+              ) : article.availability_status === 'ultimas_unidades' ? (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 border-amber-500/40 bg-amber-500/10 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+                >
+                  Últimas unidades
+                </Badge>
+              ) : null}
+            </div>
+          )}
+          <h3 className="line-clamp-2 min-h-[2.5rem] text-sm leading-snug font-bold [overflow-wrap:anywhere] text-foreground">
+            <button
+              type="button"
+              onClick={() => onPreview(article)}
+              title={article.description}
+              className="cursor-pointer text-left transition-colors hover:text-primary focus-visible:underline focus-visible:outline-none"
+            >
+              {article.description}
+            </button>
           </h3>
           <p className="text-xs text-muted-foreground">
             Venta por {article.unit_of_measure_name.toLowerCase()}
@@ -227,10 +223,10 @@ function ArticleCard({
         </div>
 
         {/* Price and Add to Cart Section */}
-        <div className="space-y-3 border-t border-border/50 pt-2.5">
+        <div className="space-y-2.5 border-t border-border/50 pt-2.5">
           <div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-              <span className="text-xl font-extrabold tracking-tight whitespace-nowrap text-foreground tabular-nums xl:text-2xl">
+              <span className="text-lg font-extrabold tracking-tight whitespace-nowrap text-primary tabular-nums xl:text-xl">
                 {article.formatted_price}
               </span>
               <span className="shrink-0 text-xs font-medium text-muted-foreground">
@@ -513,11 +509,17 @@ export default function StoreHome({
     Boolean(filters.max_price) ||
     (Boolean(filters.sort) && filters.sort !== 'relevance');
 
+  const resolvedActiveCategory =
+    filters.category_id && filters.category_id !== 'all'
+      ? (categories.find((c) => String(c.id) === filters.category_id) ??
+        activeCategory)
+      : null;
+
   return (
     <>
       <Head title="Tienda Online | Supermercados La Linda" />
 
-      <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+      <div className="flex flex-1 flex-col gap-4 p-4 md:p-6">
         {flashSuccess && (
           <Alert className="border-green-600/30 bg-green-500/10 text-green-700 dark:border-green-500/30 dark:text-green-400">
             <CheckCircle2 className="size-4 text-green-600 dark:text-green-400" />
@@ -526,130 +528,162 @@ export default function StoreHome({
           </Alert>
         )}
 
-        {/* Hero Banner */}
-        <section className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-primary/15 via-primary/5 to-background p-6 shadow-xs md:p-8">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="max-w-2xl space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/20 px-3 py-1 text-xs font-semibold text-primary">
-                <ShieldCheck className="size-3.5" /> Supermercados La Linda ·
-                Tienda Oficial
+        {!user && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-2.5">
+            <p className="text-sm text-foreground">
+              <span className="font-semibold">Supermercados La Linda</span>
+              <span className="text-muted-foreground">
+                {' '}
+                · Iniciá sesión para armar tu carrito y acceder a tus precios.
               </span>
-              <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
-                Catálogo de Productos
-              </h1>
-              <p className="text-sm text-muted-foreground sm:text-base">
-                Comprá desde tu casa con los mejores precios, promociones
-                vigentes y calidad garantizada.
-              </p>
+            </p>
+            <div className="flex items-center gap-2">
+              <Button asChild size="sm" className="h-8 gap-1.5 text-xs">
+                <Link href={storeRegister()}>
+                  Crear cuenta
+                  <ArrowRight className="size-3.5" />
+                </Link>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-8 bg-card text-xs"
+              >
+                <Link href={login()}>Iniciar sesión</Link>
+              </Button>
             </div>
-            {!user && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Button asChild size="default" className="gap-2">
-                  <Link href={storeRegister()}>
-                    Crear mi cuenta
-                    <ArrowRight className="size-4" />
-                  </Link>
-                </Button>
-                <Button asChild variant="outline" size="default">
-                  <Link href={login()}>Iniciar sesión</Link>
-                </Button>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Search & Filters Section */}
-        <CatalogFilters
-          categories={categories}
-          brands={brands}
-          activeCategory={activeCategory}
-          activeBrand={activeBrand}
-          filters={filters}
-          totalArticles={articles.total}
-          onApplyFilters={handleApplyFilters}
-          onResetFilters={resetFilters}
-        />
-
-        {/* Catalog Grid */}
-        {articles.data.length > 0 ? (
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {articles.data.map((article) => (
-              <ArticleCard
-                key={article.id}
-                article={article}
-                qty={getArticleQty(article)}
-                isAdding={loadingArticleId === article.id}
-                onUpdateQuantity={updateQuantity}
-                onAddToCart={handleAddToCart}
-                onPreview={setPreviewArticle}
-              />
-            ))}
-          </div>
-        ) : (
-          /* Empty State + Suggestions */
-          <div className="flex flex-col gap-10">
-            <div className="my-2 flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 p-10 text-center">
-              <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-muted/60 text-muted-foreground">
-                <PackageSearch className="size-8" />
-              </div>
-              <h3 className="text-lg font-bold text-foreground">
-                {isFiltered
-                  ? 'No encontramos productos'
-                  : 'Aún no hay productos disponibles'}
-              </h3>
-              <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-                {isFiltered
-                  ? 'No hay artículos que coincidan con tu búsqueda o los filtros seleccionados.'
-                  : 'Todavía no hay artículos publicados en la tienda online. Volvé a consultar pronto.'}
-              </p>
-              {isFiltered && (
-                <Button
-                  variant="outline"
-                  onClick={resetFilters}
-                  className="mt-5 gap-2"
-                >
-                  <FilterX className="size-4" />
-                  Ver todo el catálogo
-                </Button>
-              )}
-            </div>
-
-            {suggestedArticles.length > 0 && (
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-                  <Sparkles className="size-5 text-amber-500" />
-                  <h3 className="text-lg font-bold tracking-tight text-foreground">
-                    Productos que te pueden interesar
-                  </h3>
-                </div>
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                  {suggestedArticles.map((article) => (
-                    <ArticleCard
-                      key={article.id}
-                      article={article}
-                      qty={getArticleQty(article)}
-                      isAdding={loadingArticleId === article.id}
-                      onUpdateQuantity={updateQuantity}
-                      onAddToCart={handleAddToCart}
-                      onPreview={setPreviewArticle}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         )}
 
-        {/* Pagination */}
-        <TablePagination
-          currentPage={articles.current_page}
-          totalPages={articles.last_page}
-          totalItems={articles.total}
-          pageSize={articles.per_page}
-          onPageChange={changePage}
-          entityName="artículos"
-          className="mt-4"
-        />
+        {/* Main 2-Column Layout: Sticky Filters Sidebar + Product Grid */}
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Desktop Sticky Sidebar */}
+          <aside className="hidden w-56 shrink-0 rounded-xl border border-border bg-card p-4 shadow-2xs lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto xl:w-60">
+            <CatalogFiltersSidebar
+              categories={categories}
+              brands={brands}
+              activeCategory={activeCategory}
+              activeBrand={activeBrand}
+              filters={filters}
+              onApplyFilters={handleApplyFilters}
+              onResetFilters={resetFilters}
+            />
+          </aside>
+
+          {/* Main Content Column */}
+          <div className="flex min-w-0 flex-1 flex-col gap-4">
+            {/* Compact Heading + Count */}
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                  {resolvedActiveCategory?.name ?? 'Catálogo'}
+                </h1>
+                <span className="text-sm text-muted-foreground">
+                  {isFiltered
+                    ? articles.total === 1
+                      ? '1 resultado'
+                      : `${numberFormatter.format(articles.total)} resultados`
+                    : articles.total === 1
+                      ? '1 artículo'
+                      : `${numberFormatter.format(articles.total)} artículos`}
+                </span>
+              </div>
+            </div>
+
+            {/* Search, Mobile Filters Trigger, Sort & Active Chips */}
+            <CatalogToolbar
+              categories={categories}
+              brands={brands}
+              activeCategory={activeCategory}
+              activeBrand={activeBrand}
+              filters={filters}
+              onApplyFilters={handleApplyFilters}
+              onResetFilters={resetFilters}
+            />
+
+            {/* Catalog Grid */}
+            {articles.data.length > 0 ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+                {articles.data.map((article) => (
+                  <ArticleCard
+                    key={article.id}
+                    article={article}
+                    qty={getArticleQty(article)}
+                    isAdding={loadingArticleId === article.id}
+                    onUpdateQuantity={updateQuantity}
+                    onAddToCart={handleAddToCart}
+                    onPreview={setPreviewArticle}
+                  />
+                ))}
+              </div>
+            ) : (
+              /* Empty State + Suggestions */
+              <div className="flex flex-col gap-8">
+                <div className="my-2 flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/40 p-10 text-center">
+                  <div className="mb-4 flex size-16 items-center justify-center rounded-full bg-muted/60 text-muted-foreground">
+                    <PackageSearch className="size-8" />
+                  </div>
+                  <h3 className="text-lg font-bold text-foreground">
+                    {isFiltered
+                      ? 'No encontramos productos'
+                      : 'Aún no hay productos disponibles'}
+                  </h3>
+                  <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
+                    {isFiltered
+                      ? 'No hay artículos que coincidan con tu búsqueda o los filtros seleccionados.'
+                      : 'Todavía no hay artículos publicados en la tienda online. Volvé a consultar pronto.'}
+                  </p>
+                  {isFiltered && (
+                    <Button
+                      variant="outline"
+                      onClick={resetFilters}
+                      className="mt-5 gap-2"
+                    >
+                      <FilterX className="size-4" />
+                      Ver todo el catálogo
+                    </Button>
+                  )}
+                </div>
+
+                {suggestedArticles.length > 0 && (
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 border-b border-border/60 pb-3">
+                      <Sparkles className="size-5 text-amber-500" />
+                      <h3 className="text-lg font-bold tracking-tight text-foreground">
+                        Productos que te pueden interesar
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+                      {suggestedArticles.map((article) => (
+                        <ArticleCard
+                          key={article.id}
+                          article={article}
+                          qty={getArticleQty(article)}
+                          isAdding={loadingArticleId === article.id}
+                          onUpdateQuantity={updateQuantity}
+                          onAddToCart={handleAddToCart}
+                          onPreview={setPreviewArticle}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Pagination */}
+            <TablePagination
+              currentPage={articles.current_page}
+              totalPages={articles.last_page}
+              totalItems={articles.total}
+              pageSize={articles.per_page}
+              onPageChange={changePage}
+              entityName="artículos"
+              className="mt-2"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Product Detail Modal */}
@@ -661,7 +695,7 @@ export default function StoreHome({
           <DialogContent className="max-h-[90dvh] overflow-y-auto p-0 sm:max-w-xl md:max-w-2xl">
             <div className="grid grid-cols-1 md:grid-cols-2">
               {/* Modal Left: Product Graphic */}
-              <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden border-b border-border bg-muted/20 md:border-r md:border-b-0">
+              <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden border-b border-border bg-white md:border-r md:border-b-0 dark:bg-muted/20">
                 <ArticleCardImage
                   key={previewArticle.id}
                   src={previewArticle.image_url}
