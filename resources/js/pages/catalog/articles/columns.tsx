@@ -1,15 +1,43 @@
-import { Ban, Pencil, Truck } from 'lucide-react';
+import { Link } from '@inertiajs/react';
+import {
+  AlertCircle,
+  Ban,
+  CheckCircle2,
+  ExternalLink,
+  Package,
+  Pencil,
+  Tag,
+  Truck,
+} from 'lucide-react';
 import { DataTableColumnHeader } from '@/components/data-table';
 import type { DataTableColumnDef } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { edit as editArticleRoute } from '@/routes/catalog/articles';
+import { create as createStockAdjustmentRoute } from '@/routes/inventory/adjustments';
+import {
+  index as priceListsIndexRoute,
+  show as priceListShowRoute,
+} from '@/routes/pricing/price-lists';
 
 type Article = App.Data.Catalog.ArticleData;
 
+export type OnlineQuickActions = {
+  suggested_price_list_id: number | null;
+  online_warehouse_id: number | null;
+};
+
 type CreateArticleColumnsOptions = {
   getCategoryPath: (categoryId: number) => string;
+  onlineQuickActions: OnlineQuickActions;
+  canManagePricing: boolean;
+  canManageStock: boolean;
   onManageSuppliers: (article: Article) => void;
-  onEdit: (article: Article) => void;
   onDeactivate: (article: Article) => void;
 };
 
@@ -19,8 +47,10 @@ const statusBadgeVariant = (status: string) => {
 
 export function createArticleColumns({
   getCategoryPath,
+  onlineQuickActions,
+  canManagePricing,
+  canManageStock,
   onManageSuppliers,
-  onEdit,
   onDeactivate,
 }: CreateArticleColumnsOptions): DataTableColumnDef<Article, any>[] {
   return [
@@ -171,6 +201,133 @@ export function createArticleColumns({
       ),
     },
     {
+      id: 'online_readiness',
+      size: 145,
+      minSize: 120,
+      maxSize: 210,
+      enableSorting: false,
+      meta: { label: 'Tienda online' },
+      header: () => <span>Tienda online</span>,
+      cell: ({ row }) => {
+        const readiness = row.original.online_readiness;
+
+        if (!readiness || readiness.status === 'not_publishable') {
+          return (
+            <Badge variant="secondary" className="text-muted-foreground">
+              No publicable
+            </Badge>
+          );
+        }
+
+        if (readiness.status === 'visible') {
+          return (
+            <Badge
+              variant="outline"
+              className="gap-1 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+            >
+              <CheckCircle2 className="size-3" />
+              {readiness.label}
+            </Badge>
+          );
+        }
+
+        const isOutOfStock = readiness.status === 'out_of_stock';
+        const priceHref = onlineQuickActions.suggested_price_list_id
+          ? priceListShowRoute(onlineQuickActions.suggested_price_list_id)
+          : priceListsIndexRoute();
+        const stockHref = createStockAdjustmentRoute(
+          onlineQuickActions.online_warehouse_id
+            ? {
+                query: {
+                  warehouse_id: onlineQuickActions.online_warehouse_id,
+                },
+              }
+            : undefined,
+        );
+
+        return (
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center focus:outline-none"
+                title="Ver requisitos pendientes para la tienda online"
+              >
+                <Badge
+                  variant="outline"
+                  className={
+                    isOutOfStock
+                      ? 'gap-1 border-amber-500/40 bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300'
+                      : 'gap-1 border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20'
+                  }
+                >
+                  <AlertCircle className="size-3" />
+                  {readiness.label}
+                </Badge>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72 space-y-3">
+              <div className="space-y-1">
+                <p className="text-sm font-medium">
+                  {isOutOfStock
+                    ? 'Visible en tienda, sin stock'
+                    : 'No aparece en la tienda online'}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Requisitos pendientes para venderlo online:
+                </p>
+              </div>
+              <ul className="list-disc space-y-1 pl-4 text-xs text-muted-foreground">
+                {readiness.missing_requirements.map((req) => (
+                  <li key={req}>{req}</li>
+                ))}
+              </ul>
+              <div className="flex flex-col gap-1.5 pt-1">
+                {!readiness.has_online_price && canManagePricing && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    asChild
+                    className="justify-between"
+                  >
+                    <Link href={priceHref}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Tag className="size-3.5" />
+                        Asignar precio
+                      </span>
+                      <ExternalLink className="size-3" />
+                    </Link>
+                  </Button>
+                )}
+                {!readiness.has_online_price && !canManagePricing && (
+                  <p className="text-xs text-muted-foreground">
+                    La asignación de precios requiere permiso de Gerente o
+                    Administrador.
+                  </p>
+                )}
+                {!readiness.has_online_stock && canManageStock && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    asChild
+                    className="justify-between"
+                  >
+                    <Link href={stockHref}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Package className="size-3.5" />
+                        Cargar stock inicial
+                      </span>
+                      <ExternalLink className="size-3" />
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+        );
+      },
+    },
+    {
       id: 'actions',
       size: 136,
       minSize: 136,
@@ -201,11 +358,13 @@ export function createArticleColumns({
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => onEdit(article)}
+              asChild
               aria-label={`Editar ${article.description}`}
-              title="Editar"
+              title="Editar artículo"
             >
-              <Pencil className="size-4" />
+              <Link href={editArticleRoute(article.id)}>
+                <Pencil className="size-4" />
+              </Link>
             </Button>
             <Button
               variant="ghost"

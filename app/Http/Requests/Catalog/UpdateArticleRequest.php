@@ -3,19 +3,36 @@
 namespace App\Http\Requests\Catalog;
 
 use App\Enums\Catalog\ArticleStatus;
+use App\Enums\Security\Permission;
 use App\Models\Catalog\Article;
 use App\Rules\Catalog\UniqueNormalizedValue;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateArticleRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
+     *
+     * Note: authorize() runs BEFORE prepareForValidation(), so we filter blank rows here too.
      */
     public function authorize(): bool
     {
+        $user = $this->user();
+
+        if ($user === null) {
+            return false;
+        }
+
+        $syncPrices = $this->boolean('sync_prices');
+        $prices = $this->filterFilledRows($this->input('prices'), ['price_list_id', 'price']);
+
+        if (($syncPrices || $prices !== []) && ! $user->can(Permission::ManagePricing->value)) {
+            return false;
+        }
+
         return true;
     }
 
@@ -47,6 +64,10 @@ class UpdateArticleRequest extends FormRequest
             'image' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'remove_image' => ['nullable', 'boolean'],
             'image_url' => ['nullable', 'url:http,https', 'max:500'],
+            'sync_prices' => ['nullable', 'boolean'],
+            'prices' => ['nullable', 'array'],
+            'prices.*.price_list_id' => ['required', 'integer', 'distinct', Rule::exists('price_lists', 'id')->where('is_active', true)],
+            'prices.*.price' => ['required', 'numeric', 'gt:0', 'max:9999999999.99'],
         ];
     }
 
@@ -66,7 +87,34 @@ class UpdateArticleRequest extends FormRequest
             'image' => 'imagen',
             'remove_image' => 'quitar imagen',
             'image_url' => 'URL de imagen',
+            'prices' => 'precios',
+            'prices.*.price_list_id' => 'lista de precios',
+            'prices.*.price' => 'precio',
         ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'prices.*.price_list_id.distinct' => 'No se puede repetir la misma lista de precios.',
+            'prices.*.price.gt' => 'El precio debe ser mayor a cero.',
+        ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $status = (string) $this->input('status', ArticleStatus::Active->value);
+            $prices = $this->input('prices', []);
+
+            if (is_array($prices) && $prices !== [] && $status !== ArticleStatus::Active->value) {
+                $validator->errors()->add(
+                    'prices',
+                    'No se pueden asignar o modificar precios en un artículo inactivo.'
+                );
+            }
+        });
     }
 
     protected function prepareForValidation(): void
@@ -78,6 +126,7 @@ class UpdateArticleRequest extends FormRequest
             'brand_id' => $this->blankToNull($this->input('brand_id')),
             'vat_rate_id' => $this->blankToNull($this->input('vat_rate_id')),
             'image_url' => $this->blankToNull($this->input('image_url')),
+            'prices' => $this->filterFilledRows($this->input('prices'), ['price_list_id', 'price']),
         ]);
     }
 
@@ -88,5 +137,44 @@ class UpdateArticleRequest extends FormRequest
         }
 
         return $value === '' ? null : $value;
+    }
+
+    /**
+     * Remove completely empty rows (where all specified keys are blank) and re-index.
+     *
+     * @param  array<int, string>  $keys
+     * @return array<int, array<string, mixed>>
+     */
+    private function filterFilledRows(mixed $rows, array $keys): array
+    {
+        if (! is_array($rows)) {
+            return [];
+        }
+
+        $filtered = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $hasAnyValue = false;
+            foreach ($keys as $key) {
+                $val = $row[$key] ?? null;
+                if (is_string($val)) {
+                    $val = trim($val);
+                }
+                if ($val !== null && $val !== '') {
+                    $hasAnyValue = true;
+                    break;
+                }
+            }
+
+            if ($hasAnyValue) {
+                $filtered[] = $row;
+            }
+        }
+
+        return $filtered;
     }
 }

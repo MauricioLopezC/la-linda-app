@@ -27,9 +27,10 @@ class ArticleData extends Data
         public ?string $image_url,
         /** @var array<ArticleSupplierData> */
         public array $suppliers = [],
+        public ?ArticleOnlineReadinessData $online_readiness = null,
     ) {}
 
-    public static function fromModel(Article $article): self
+    public static function fromModel(Article $article, ?ArticleOnlineReadinessData $onlineReadiness = null): self
     {
         return new self(
             id: $article->id,
@@ -56,6 +57,7 @@ class ArticleData extends Data
                     return ArticleSupplierData::fromModel($pivot);
                 })->all()
                 : [],
+            online_readiness: $onlineReadiness,
         );
     }
 }
